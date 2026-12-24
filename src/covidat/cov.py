@@ -1604,13 +1604,8 @@ def print_predictions(faelle_at: pd.DataFrame, col: str, name: str, target: int 
         prev_inz = ds.iloc[-1 - skip_recent - distance]
         g_inz = cur_inz / prev_inz
         print(
-            "  Bei {:30} ({:6.1f} * {:1.2f}): {:4.1f} / {}".format(
-                label,
-                prev_inz,
-                g_inz,
-                cur_inz * g_inz ** (days / distance),
-                indays(logdiff / np.log(g_inz) * distance),
-            )
+            f"  Bei {label:30} ({prev_inz:6.1f} * {g_inz:1.2f}): "
+            f"{cur_inz * g_inz ** (days / distance):4.1f} / {indays(logdiff / np.log(g_inz) * distance)}"
         )
 
     print_based_on_distance("heutigem Anstieg", distance=1, skip_recent=0)

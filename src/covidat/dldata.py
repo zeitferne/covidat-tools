@@ -148,7 +148,7 @@ def dlpath_from_date(fstem: str, fext: str, ts: datetime | None, cfg: DlCfg) -> 
 
 
 def need_resp_for_filename(fext: str, cfg: DlCfg) -> bool:
-    return not fext or cfg.use_disposition_fname or cfg.archive and not isinstance(cfg.extract_date, datetime)
+    return not fext or cfg.use_disposition_fname or (cfg.archive and not isinstance(cfg.extract_date, datetime))
 
 
 def dlpath_from_resp(
@@ -571,7 +571,7 @@ def execute_dlset(
         if override is not None:
             enable = override
 
-    if not enable or only_archivable and not params.get("archive", True):
+    if not enable or (only_archivable and not params.get("archive", True)):
         return
 
     downloader(dlcfg)
@@ -618,7 +618,7 @@ def main() -> None:
 
     with open(args.config_path, "rb") as cfgfile:
         cfg = tomllib.load(cfgfile)
-    tag_map = {t: True for t in args.enable_tags} if args.enable_tags else {}
+    tag_map = dict.fromkeys(args.enable_tags, True) if args.enable_tags else {}
     execute_config(
         cfg,
         only_archivable=args.only_archivable,

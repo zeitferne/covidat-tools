@@ -183,8 +183,7 @@ def cmp_dead(old: DayData, new: DayData) -> DiffData:
             len(bezmatch) > 1
             and bezmatch["AnzahlTot"].sum() == row.AnzahlTot
             and len(origdiff.loc[bezkey]) == 1  # sum match not enough (neg. N)
-            or len(bezmatch) == 1
-        ):
+        ) or len(bezmatch) == 1:
             diff.drop(row[0], inplace=True)
             for bezkeytail, loc, anztot in bezmatch[["Bezirk", "AnzahlTot"]].itertuples():
                 key = row.Index[:-1] + (loc,)
@@ -242,7 +241,7 @@ class CorrInfo:
     maxdate: pd.Timestamp
 
     @staticmethod
-    def merge(c1: "CorrInfo", c2: "CorrInfo") -> "CorrInfo":
+    def merge(c1: CorrInfo, c2: CorrInfo) -> CorrInfo:
         if c1.n_corr == 0:
             return c2
         if c2.n_corr == 0:

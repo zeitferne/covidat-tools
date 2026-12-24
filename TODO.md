@@ -19,6 +19,9 @@ Known issues that are not fixed yet, found while making the project ruff-clean
       `DISPLAY_SHORTRANGE_DIAGS = True`. `logview` is missing for `cov.plt_mdiff` in
       cells `31f60ff6`, `b2a8bdbc` and `786e061a` (4 calls), `sharey` for
       `cov.plt_mdiff1` in cell `0c646663`.
+- [ ] **`covidat-old`: `get_top_today` fails with the current pandas** in cell
+      `c0ab71ee` unless called with `add_ew=False`, as `DataFrame.append` was
+      removed. Only affects `if False:` blocks. Fix: `pd.concat`.
 - [ ] **Undefined names in `if False:` blocks** (F821, 20 findings). This code
       cannot run even when enabled. Decide for each block whether to repair or
       delete it.

@@ -138,6 +138,8 @@ ban-relative-imports = "all"
 [tool.ruff.lint.per-file-ignores]
 # Tests can use magic values, assertions, and relative imports
 "tests/**/*" = ["PLR2004", "S101", "TID252"]
+# Notebooks are full of plot parameters, thresholds, ages, etc.
+"notebooks/**/*" = ["PLR2004"]
 
 [tool.ruff.lint.flake8-builtins]
 builtins-ignorelist = ["format"]

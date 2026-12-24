@@ -1,7 +1,27 @@
 # Legacy TODO
 
-Known issues in legacy code, which are not planned to be fixed. See [TODO.md](TODO.md)
-for the others.
+Known issues in legacy code, found in December 2026 and not planned to be fixed.
+See [TODO.md](TODO.md) for the others. Notebook cells are given by cell ID, as cell
+numbers shift.
+
+## `covidat-old`
+
+The notebook expects unpacked input files, but covidat-data only has archives
+by now. With the data below in place (except for the full AGES history), 33 cells
+failed. 7 of those were due to a crash in `extractlk` and 2 to `melt`, both fixed now.
+
+Paths are relative to `COVAT_COLLECT_ROOT`, archives to `data/covid` in covidat-data:
+
+| Needed | Source |
+|---|---|
+| `covid/ages_all/20230630/*_orig_csv_ages.zip` | `ages_last.zip`, renamed to match |
+| `covid/ages_all/<YYYYMMDD>/…` for all earlier days | [`data_ages_all` release](https://github.com/zeitferne/covidat-data/releases/tag/data_ages_all), 12 GB unpacked |
+| `covid/extractlk.csv`, `covid/extractlk.dead.csv` | Run `python -m covidat.extractlk <dir>` in `covid/`, with `<dir>` from `ooe-landeskorrespondenz-cov-situation.tar.xz` |
+| `covid/wien/wien.csv` | `collectwien` with the files from `wien-kennzahlen.tar.xz`, see [below](#collectwien) |
+
+- [ ] **Check the remaining 24 failing cells with the full AGES history.** They
+      probably fail only because a single day of data was available, but this is
+      not confirmed.
 
 ## `collectwien`
 

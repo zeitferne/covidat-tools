@@ -2,8 +2,8 @@
 
 See [README.md](README.md) for setup and environment variables, and
 [TODO.md](TODO.md) for known issues. Log problems you find but do not fix there.
-`collectwien` and `Sterbetafeln` are legacy: do not fix them, and log their issues in
-[legacy-todo.md](legacy-todo.md) instead.
+`covidat-old`, `Sterbetafeln` and `collectwien` are legacy: do not fix their issues, but
+log them in [legacy-todo.md](legacy-todo.md) instead.
 
 ## Checks
 
@@ -34,7 +34,7 @@ See [README.md](README.md) for setup and environment variables, and
 - Run them with `notebooks/` as the working directory. `monitoring` and `zscores`
   must run without errors and take about a minute at most.
 - `covidat-old` takes about 2 minutes and needs data that has to be unpacked first,
-  see TODO.md. Even then, 24 cells fail without the full AGES history. Compare the
+  see legacy-todo.md. Even then, 24 cells fail without the full AGES history. Compare the
   failing cells before and after a change.
 - `Sterbetafeln` lacks an input file, so most of its cells always fail.
 - When comparing outputs, ignore timestamps, memory addresses, line numbers in

@@ -2,14 +2,15 @@
 
 See [README.md](README.md) for setup and environment variables, and
 [TODO.md](TODO.md) for known issues. Log problems you find but do not fix there.
-`covidat-old`, `Sterbetafeln` and `collectwien` are legacy: do not fix their issues, but
-log them in [legacy-todo.md](legacy-todo.md) instead.
+`covidat-old`, `Sterbetafeln`, `collectwien` and `cmpdead` are legacy: do not fix their
+issues, but log them in [legacy-todo.md](legacy-todo.md) instead.
 
 ## Checks
 
 - `uv run ruff check` and `uv run ruff format`, both include the notebooks.
   Everything is ruff-clean, keep it that way.
-- `uv run mypy --strict src` has 42 known errors (December 2026). Do not add more.
+- `uv run mypy --strict src` reports no errors, keep it that way. `cov.py` and
+  `cmpdead.py` are excluded through `# mypy: ignore-errors`.
 - There are no automated tests. For refactorings, compare the output before and
   after the change.
 

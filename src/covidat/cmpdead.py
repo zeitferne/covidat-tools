@@ -562,7 +562,7 @@ def run_test(last_n: int) -> None:
             i += 1
             print(f"run_bot({botio.persisted_state}, {path})", flush=True)
             run_bot(botio, path)
-        except (FileNotFoundError, KeyError):
+        except FileNotFoundError, KeyError:
             traceback.print_exc()
             input("...")
     print("Processed", i, "files in", COLLECTROOT)

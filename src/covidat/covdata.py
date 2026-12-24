@@ -152,18 +152,29 @@ def calc_esti(sariat_s: pd.Series, *, local_esti: bool = False) -> EstiInfo:
     sariat.set_index(["i_age", "Datum"], inplace=True, verify_integrity=True)
     # breakpoint()
     # display(sariat)
-    sariat["change_rel"] = (sariat.where((sariat[pltcol] >= 3) & (sariat["prev_report"] >= 3))[pltcol] / sariat["prev_report"]).shift(1)
+    sariat["change_rel"] = (
+        sariat.where((sariat[pltcol] >= 3) & (sariat["prev_report"] >= 3))[pltcol] / sariat["prev_report"]
+    ).shift(1)
     sariat["change_rel"] = sariat["change_rel"].where(np.isfinite(sariat["change_rel"]))
     sariat["change_rel_cum"] = sariat.groupby(["FileDate"])["change_rel"].transform(lambda s: s.cumprod()[::-1])
     sariat["change_compl"] = sariat["last_report"] / sariat[pltcol]
     # display(sariat)
 
-
-    change_rel_r = sariat.loc[np.isfinite(sariat["change_rel"])].groupby("i_age")["change_rel"].agg(["min", "max", "median"]).sort_index()
+    change_rel_r = (
+        sariat.loc[np.isfinite(sariat["change_rel"])]
+        .groupby("i_age")["change_rel"]
+        .agg(["min", "max", "median"])
+        .sort_index()
+    )
     esti_len = 10
     change_cum_r = change_rel_r[::-1].cumprod().sort_index().loc[:esti_len]
 
-    change_cum_inner_r = sariat.loc[np.isfinite(sariat["change_rel_cum"])].groupby("i_age")["change_rel_cum"].agg(["min", "max", "median"]).sort_index()
+    change_cum_inner_r = (
+        sariat.loc[np.isfinite(sariat["change_rel_cum"])]
+        .groupby("i_age")["change_rel_cum"]
+        .agg(["min", "max", "median"])
+        .sort_index()
+    )
 
     change_compl = (
         sariat.groupby("i_age")["change_compl"].agg(["min", "max", "median", "count"]).query("count >= 3").sort_index()
@@ -198,7 +209,7 @@ def calc_esti(sariat_s: pd.Series, *, local_esti: bool = False) -> EstiInfo:
             try:
                 newer = sariat.loc[newidxs, pltcol]
             except KeyError:
-                return np.nan # TODO: There might be something broken with the indexes in case of gaps
+                return np.nan  # TODO: There might be something broken with the indexes in case of gaps
             if len(newer) != len(daterng):
                 return np.nan
             # display(older.rename("older"), newer.rename("newer"))
@@ -208,9 +219,7 @@ def calc_esti(sariat_s: pd.Series, *, local_esti: bool = False) -> EstiInfo:
         # display(sariat)
         for i_age in range(compl_after_weeks):
             sariat.loc[i_age, "change_loc"] = (
-                sariat.loc[i_age]
-                .index.get_level_values("Datum")
-                .map(lambda dt: calc_local_esti(dt, i_age))  # noqa: B023
+                sariat.loc[i_age].index.get_level_values("Datum").map(lambda dt: calc_local_esti(dt, i_age))  # noqa: B023
             )
 
     return EstiInfo(

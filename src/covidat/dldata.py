@@ -313,9 +313,12 @@ def write_data_tmp(newpath: Path, data: bytes, cfg: DlCfg) -> Path:
 @date_extractor
 def ages_versiondate(resp: urllib.response.addinfourl, data: bytes) -> datetime | None:
     try:
-        with io.BytesIO(data) as data_io, ZipFile(data_io) as zf, zf.open("Version.csv") as verfile, io.TextIOWrapper(
-            verfile, encoding="utf-8"
-        ) as verfile_s:
+        with (
+            io.BytesIO(data) as data_io,
+            ZipFile(data_io) as zf,
+            zf.open("Version.csv") as verfile,
+            io.TextIOWrapper(verfile, encoding="utf-8") as verfile_s,
+        ):
             ver = next(iter(csv.DictReader(verfile_s, delimiter=";")))["CreationDate"]
     except Exception as exc:
         md = get_moddate(resp.headers)
@@ -374,7 +377,7 @@ _conservative_save_rng = "A-Za-z0-9"
 _always_safe_rng = f"-{_conservative_save_rng}_ öÖäÄüÜß+()=!,;"  # Never safe: ?/\
 # Careful with dots. We need to allow them (almost every filename contains them),
 # but they must not occur more than once in sequence
-is_safe_fname = re.compile(fr"^(?:\.?[{_always_safe_rng}])*\.?[{_conservative_save_rng}]$").fullmatch
+is_safe_fname = re.compile(rf"^(?:\.?[{_always_safe_rng}])*\.?[{_conservative_save_rng}]$").fullmatch
 
 
 @downloader_factory
@@ -464,9 +467,9 @@ def download_unique_links_re(url: str, source_re: re.Pattern[str], dlcfg: DlCfg)
     finally:
         # TODO: This is still not safe against crashes/poweroffs. We'll be left with
         # inconsistent data that will block us from donwloading anything
-        with io.StringIO() if dlcfg.dry_run else open(
-            urllistfilename, "w", newline="", encoding="utf-8"
-        ) as urllistfile:
+        with (
+            io.StringIO() if dlcfg.dry_run else open(urllistfilename, "w", newline="", encoding="utf-8") as urllistfile
+        ):
             urlwriter = csv.DictWriter(urllistfile, csv_cols)
             urlwriter.writeheader()
             urlwriter.writerows({"url": k, "name": v} for k, v in newurllist.items())

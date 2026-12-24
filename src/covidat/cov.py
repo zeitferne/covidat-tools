@@ -1730,7 +1730,9 @@ def set_percent_opts(ax: plt.Axes, freq=None, decimals=0, xmax=1):
         ax.get_yaxis().set_major_locator(matplotlib.ticker.MultipleLocator(freq))
 
 
-def set_date_opts(ax: plt.Axes, xs: pd.Series = None, showyear=None, showday=None, week_always=False, autoyear=False, labelrot=False):
+def set_date_opts(
+    ax: plt.Axes, xs: pd.Series = None, showyear=None, showday=None, week_always=False, autoyear=False, labelrot=False
+):
     n = (
         ax.get_xlim()[1] - ax.get_xlim()[0]
         if xs is None
@@ -2140,6 +2142,7 @@ DS_BMG = "BMSGPK"
 DS_STAT = "statistik.at"
 DS_BOTH = f"{DS_AGES}, {DS_BMG}"
 
+
 def figfineprint(fig: plt.Figure, s: str):
     # return
     fig.text(
@@ -2153,9 +2156,11 @@ def figfineprint(fig: plt.Figure, s: str):
         transform=fig.dpi_scale_trans,
     )
 
+
 def stampit(fig: plt.Figure, dsource: str = DS_AGES):
     # return
     figfineprint(fig, f"Rohdatenquelle: {dsource} | Darstellung & Bearbeitung: @zeitferne")
+
 
 def load_bev(*, ages_age_groups=True) -> pd.DataFrame:
     result = pd.read_csv(

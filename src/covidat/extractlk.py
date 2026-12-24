@@ -72,9 +72,7 @@ vollständig (?:grund)?immunisiert\.? \(?(?:das|dies) (?:entspricht|sind) (?P<ns
 Von den in der vergangenen Kalenderwoche aufgenommenen und intensivmedizinisch
 zu versorgenden Patientinnen (?:und|bzw\.) Patienten sind (?P<ricu>[0-9,.]+ Prozent|alle)
 (?P<invicu>nicht )?vollständig
-(?:grund)?immunisiert\.? \(?(?:das|dies) (?:entspricht|sind) (?P<icuunvacc>\d+) Person(?:en)?\)?""".replace(
-        "\n", " "
-    ),
+(?:grund)?immunisiert\.? \(?(?:das|dies) (?:entspricht|sind) (?P<icuunvacc>\d+) Person(?:en)?\)?""".replace("\n", " "),
     re.IGNORECASE,
 )
 

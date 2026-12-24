@@ -247,11 +247,10 @@ def collectshortage_ex(dirname: util.Openable, outname: util.Openable) -> None:
         )
         writer.writeheader()
         searchpath = Path(dirname)
-        for fname in sorted(
-            itertools.chain(
-                searchpath.glob("VertriebseinschraenkungenASP_*_*.xml"),
-                searchpath.glob("Vertriebseinschraenkungen_*_*.xlsx"),
-            )
+        # Only the first file for a date is used: Prefer XML. Don't sort both together, as Path order is OS-dependent.
+        for fname in itertools.chain(
+            sorted(searchpath.glob("VertriebseinschraenkungenASP_*_*.xml")),
+            sorted(searchpath.glob("Vertriebseinschraenkungen_*_*.xlsx")),
         ):
             try:
                 processfile(dts, fname, azr, writer)

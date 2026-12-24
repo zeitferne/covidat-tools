@@ -39,7 +39,7 @@ def load_ks(pth: Path) -> pd.DataFrame:
         raise ValueError("Missing insurer")
     na_ids = ks["id"].map(pd.isna)
     if na_ids.any():
-        if na_ids.all() and len(ks) == 24:
+        if na_ids.all() and len(ks) == 24:  # noqa: PLR2004
             ks["id"] = np.arange(1, len(ks) + 1)
         else:
             raise ValueError("Missing id")

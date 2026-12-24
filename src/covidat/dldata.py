@@ -20,7 +20,7 @@ from http import HTTPStatus
 from itertools import chain
 from os.path import basename
 from pathlib import Path, PurePath, PurePosixPath
-from typing import Any, Never, TypeVar
+from typing import Any, Never
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlparse
 from urllib.request import urlopen
@@ -33,10 +33,7 @@ from .util import DATAROOT, DL_TSTAMP_FMT, LOG_FORMAT, Openable, parse_statat_da
 logger = logging.getLogger(__name__)
 
 
-TFn = TypeVar("TFn", bound=Callable[..., object])
-
-
-def _register_fn(fn: TFn, registry: dict[str, TFn], prefix: str = "") -> TFn:
+def _register_fn[TFn: Callable[..., object]](fn: TFn, registry: dict[str, TFn], prefix: str = "") -> TFn:
     name = fn.__name__
     if prefix:
         name = name.removeprefix(prefix)

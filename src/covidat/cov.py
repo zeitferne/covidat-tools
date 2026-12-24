@@ -647,6 +647,7 @@ tz_vie = ZoneInfo("Europe/Vienna")
 def get_day_zip_name(
     daydate: date | None = None,
     pattern: str | typing.Iterable[str] | None = None,
+    *,
     try_earlier: bool | None = None,
     warn_yesterday=True,
 ) -> Path:

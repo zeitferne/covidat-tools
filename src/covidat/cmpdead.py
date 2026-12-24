@@ -186,7 +186,7 @@ def cmp_dead(old: DayData, new: DayData) -> DiffData:
         ) or len(bezmatch) == 1:
             diff.drop(row[0], inplace=True)
             for bezkeytail, loc, anztot in bezmatch[["Bezirk", "AnzahlTot"]].itertuples():
-                key = row.Index[:-1] + (loc,)
+                key = (*row.Index[:-1], loc)
                 if len(bezmatch) != 1:
                     row = row._replace(AnzahlTot=anztot)  # noqa: PLW2901
                 diff.loc[key] = row[1:]
@@ -479,8 +479,10 @@ def format_dead_tweets(diff: DiffData, *, silent_intraday: bool) -> list[str]:
         if silent_intraday and diff.is_intraday:
             return []
         return [
-            f"Mit Datenstand {datestamp} wurden seit der letzten Meldung"
-            f" keine Änderungen bei #Covid19at-Todesfällen erfasst.\n\n{epilog}"
+            (
+                f"Mit Datenstand {datestamp} wurden seit der letzten Meldung"
+                f" keine Änderungen bei #Covid19at-Todesfällen erfasst.\n\n{epilog}"
+            )
         ]
     rows = rows_raw.strip().split("\n")
 

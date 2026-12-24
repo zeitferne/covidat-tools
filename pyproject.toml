@@ -43,11 +43,9 @@ Source = "https://github.com/zeitferne/covidat-tools"
 
 [dependency-groups]
 dev = [
-  "coverage[toml]>=6.5",
-  "mypy>=1.0.0",
+  "mypy>=2.4.1",
   "pandas-stubs<3",
-  "pytest",
-  "ruff>=0.0.243",
+  "ruff>=0.17.7",
   "types-dateparser",
 ]
 notebooks = [
@@ -60,11 +58,16 @@ notebooks = [
 ]
 
 [tool.uv]
+# Cooldown: don't lock releases that are too new for problems (e.g. a compromised
+# package) to have been noticed. For an urgent fix, use exclude-newer-package.
+exclude-newer = "8 days"
 default-groups = ["dev", "notebooks"]
 
 [tool.ruff]
 target-version = "py314"
 line-length = 120
+
+[tool.ruff.lint]
 select = [
   "A",
   "ARG",
@@ -129,31 +132,15 @@ unfixable = [
 [tool.ruff.format]
 quote-style = "preserve"
 
-[tool.ruff.isort]
+[tool.ruff.lint.isort]
 known-first-party = ["covidat"]
 
-[tool.ruff.flake8-tidy-imports]
+[tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
-[tool.ruff.per-file-ignores]
+[tool.ruff.lint.per-file-ignores]
 # Tests can use magic values, assertions, and relative imports
 "tests/**/*" = ["PLR2004", "S101", "TID252"]
 
-[tool.ruff.flake8-builtins]
+[tool.ruff.lint.flake8-builtins]
 builtins-ignorelist = ["format"]
-
-[tool.coverage.run]
-source_pkgs = ["covidat", "tests"]
-branch = true
-parallel = true
-
-[tool.coverage.paths]
-covidat = ["src/covidat", "*/covidat/src/covidat"]
-tests = ["tests", "*/covidat/tests"]
-
-[tool.coverage.report]
-exclude_lines = [
-  "no cov",
-  "if __name__ == .__main__.:",
-  "if TYPE_CHECKING:",
-]

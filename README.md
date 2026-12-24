@@ -22,6 +22,29 @@ for how to update & prepare the data. Use `hatch run notebooks:serve` to work
 interactively with the notebooks & edit them, (instead of
 the `python -m covidat.export` that the workflow uses).
 
+### Dev container
+
+[`.devcontainer`](.devcontainer/devcontainer.json) provides an environment with
+all dependencies, hatch and the `de_AT.UTF-8` locale that the notebooks need. It
+expects covidat-data to be cloned next to this repository and mounts it
+(writable) in the same relative location:
+
+```
+some-directory/
+├── covidat-data/
+└── covidat-tools/
+```
+
+`COVAT_DATA_ROOT` and `COVAT_COLLECT_ROOT` are already set. The
+`notebooks` dependencies are also installed in `.venv`, so you can open the
+notebooks directly in VS Code using that as kernel. Generate the data they need
+first:
+
+```bash
+source .venv/bin/activate
+collectshortage && collecthydro && collectsvat
+```
+
 ## Interesting scripts
 
 These might be the most interesting ones as they work directly with the data and

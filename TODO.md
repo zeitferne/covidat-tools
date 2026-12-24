@@ -10,11 +10,6 @@ Known issues that are not fixed yet, found while making the project ruff-clean
       cells `7dee00fd` (`Datum`) and `adeccba5` (`pubdate`) read it as UTC through
       `cov.parseutc_at`. The calendar day is never wrong, as the latest time is
       20:00. Fix: parse without `utc=True`, then `tz_localize("Europe/Vienna")`.
-- [ ] **`covidat-old`: calls without a required argument.** Only reached with
-      `DISPLAY_SHORTRANGE_DIAGS = True`. `logview` is missing for `cov.plt_mdiff` in
-      cells `31f60ff6`, `b2a8bdbc` and `786e061a` (4 calls), `sharey` for
-      `cov.plt_mdiff1` in cell `0c646663`.
-
 ## Running `covidat-old` again
 
 The notebook expects unpacked input files, but covidat-data only has archives

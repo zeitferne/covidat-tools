@@ -247,7 +247,7 @@ def plt_mdiff1(
                 labels=[oldstamp, newlabel, minuslabel],
             )
         else:
-            width = 6 if weekly else None
+            width = 6 if weekly else 0.8
             ax.bar(oldseries.index, oldseries, color=clold, lw=0, label=oldstamp, width=width)
             ax.bar(
                 newseries.index,

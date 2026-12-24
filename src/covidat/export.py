@@ -18,7 +18,7 @@ def main() -> None:
     args = parser.parse_args()
 
     pdir = Path(__file__).absolute().parent
-    while pdir != pdir.root:
+    while pdir != pdir.parent:
         pdir = pdir.parent
         if (pdir / ".git").is_dir():
             break

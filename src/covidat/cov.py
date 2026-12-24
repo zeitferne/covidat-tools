@@ -388,7 +388,7 @@ def adjust_cmap(plot_data, cmap=None, vmin=None, vmax=None, center=None, robust=
     if cmap is None:
         cmap = sns.color_palette(un_cmap, as_cmap=True) if center is None else sns.color_palette(div_cmap, as_cmap=True)
     elif isinstance(cmap, str):
-        cmap = mpl.cm.get_cmap(cmap)
+        cmap = plt.get_cmap(cmap)
     elif isinstance(cmap, list):
         cmap = matplotlib.colors.ListedColormap(cmap)
 

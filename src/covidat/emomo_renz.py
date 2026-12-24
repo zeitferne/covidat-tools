@@ -5,15 +5,16 @@ from csv import DictReader
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     for fpath in Path(sys.argv[1]).glob("*.csv"):
         print(fpath)
         with open(fpath, newline="") as cf:
             reader = DictReader(cf, delimiter=";")
-            if "zscore" not in reader.fieldnames:
+            fieldnames = reader.fieldnames or ()
+            if "zscore" not in fieldnames:
                 continue
             data = list(reader)
-            bycountry = "country" in reader.fieldnames and len(frozenset(row["country"] for row in data)) > 1
+            bycountry = "country" in fieldnames and len(frozenset(row["country"] for row in data)) > 1
         grps = frozenset(row["group"] for row in data)
         lastweek = max(row["week"] for row in data)
         minweek = min(row["week"] for row in data)

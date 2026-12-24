@@ -1559,6 +1559,9 @@ def print_predictions(faelle_at: pd.DataFrame, col: str, name: str, target: int 
     logdiff = np.log(target) - np.log(cur_inz)
 
     def indays(n):
+        # Constant values (infinite n) or NaN never reach the target, a tiny growth practically never
+        if not abs(n) < 36500:
+            return "nie"
         return (today + np.timedelta64(int(np.ceil(n)), "D")).strftime("%x")
 
     def print_based_on_distance(label: str, distance: int, skip_recent: int = 1):
@@ -1653,7 +1656,8 @@ def main():
     )
 
     ax: plt.Axes
-    for idx, bundesland, ax in zip(range(9), BUNDESLAND_BY_ID.values(), axs.flat, strict=True):
+    # strict=False: The last entry (all of Austria) has its own plot
+    for idx, bundesland, ax in zip(range(9), BUNDESLAND_BY_ID.values(), axs.flat, strict=False):
         y = idx % 3
         ax.set_title(bundesland)
         ax2 = plot_detail_ax(faelle[faelle["Bundesland"] == bundesland], ax)

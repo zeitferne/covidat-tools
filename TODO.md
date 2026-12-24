@@ -5,10 +5,6 @@ Known issues that are not fixed yet, found while making the project ruff-clean
 
 ## Notebooks
 
-- [ ] **`covidat-old`, `Sterbetafeln`: `numpy` is never imported** (F821, 114 of
-      134 findings). `np` was not imported in any earlier commit either, so it was
-      probably preloaded wherever the notebooks used to run.
-      Fix: add `import numpy as np` to the main import cell.
 - [ ] **`covidat-old`: Upper Austrian times are 1 hour (winter) or 2 hours
       (summer) late.** `extractlk` writes Vienna local time without an offset, but
       cells `7dee00fd` (`Datum`) and `adeccba5` (`pubdate`) read it as UTC through
@@ -42,9 +38,9 @@ Known issues that are not fixed yet, found while making the project ruff-clean
 ## Running `covidat-old` again
 
 The notebook expects unpacked input files, but covidat-data only has archives
-by now. With `numpy` imported and the data below in place (except for the full AGES
-history), it went from 142 failing cells to 33. 7 of those were due to a crash in
-`extractlk` that is fixed now, 2 to `melt` (see above).
+by now. With the data below in place (except for the full AGES history), 33 cells
+failed. 7 of those were due to a crash in `extractlk` that is fixed now, 2 to `melt`
+(see above).
 
 Paths are relative to `COVAT_COLLECT_ROOT`, archives to `data/covid` in covidat-data:
 

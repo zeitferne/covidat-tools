@@ -1,6 +1,5 @@
 import os
 import ssl
-import typing
 import urllib.response
 from datetime import datetime
 from email.message import Message
@@ -47,7 +46,7 @@ to a closely monitored / your main inbox).
 
 def get_moddate(hdrs: Message) -> datetime | None:
     dt = hdrs.get("Last-Modified") or hdrs.get("Date")
-    return parsedate_to_datetime(typing.cast(str, dt)) if dt else None
+    return parsedate_to_datetime(dt) if dt else None
 
 
 def create_request(url: str, headers: dict[str, str] | None = None) -> Request:

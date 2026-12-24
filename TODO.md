@@ -19,22 +19,6 @@ Known issues that are not fixed yet, found while making the project ruff-clean
       `DISPLAY_SHORTRANGE_DIAGS = True`. `logview` is missing for `cov.plt_mdiff` in
       cells `31f60ff6`, `b2a8bdbc` and `786e061a` (4 calls), `sharey` for
       `cov.plt_mdiff1` in cell `0c646663`.
-- [ ] **Undefined names in `if False:` blocks** (F821, 20 findings). This code
-      cannot run even when enabled. Decide for each block whether to repair or
-      delete it.
-
-      | Notebook | Cell | Undefined |
-      |---|---|---|
-      | `covidat-old` | `44334a3f` | `recalc_at_hospfz` |
-      | `covidat-old` | `8bbd5be7` | `selbl` |
-      | `covidat-old` | `0bacf121` | `cmap`, `cnorm` |
-      | `covidat-old` | `93c1efb1` | `agdata2` (only defined in a later cell) |
-      | `covidat-old` | `c0ab71ee` | `Faclse` (typo for `False`) |
-      | `covidat-old` | `ca577b4a` | `gis_o` |
-      | `covidat-old` | `1a7ccc17`, `83e93d19` | `bez_impf` |
-      | `covidat-old` | `e616a48e` | `cert_s` |
-      | `covidat-old` | `fa41585e` | `sterbe_o` |
-      | `Sterbetafeln` | `d5f2ad2d` | `p_surv5`, `maxsurv` |
 
 ## Running `covidat-old` again
 

@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo
 
 import dateparser
 from bs4 import BeautifulSoup
@@ -17,7 +16,6 @@ from bs4 import BeautifulSoup
 if TYPE_CHECKING:
     from _csv import _writer
 
-tz_vie = ZoneInfo("Europe/Vienna")
 
 TITLE_RE = re.compile(r"<title>([^<]*)</title>")
 TS_RE = re.compile(r"\(Stand\s+([^)]+)\s*(?:\)|$)")
@@ -391,10 +389,11 @@ def extractdeaths(ts: date, name: str, rtext: str, deathfile: _writer) -> None:
             )
         )
         if dt:
+            # Both are naive local times (Vienna), like everything parsed here
             if dt.year > ts.year:
-                dt = datetime(ts.year, dt.month, dt.day, tzinfo=tz_vie)
+                dt = dt.replace(year=ts.year)
             if dt > ts and dt.year == ts.year:
-                dt = datetime(ts.year - 1, dt.month, dt.day, tzinfo=tz_vie)
+                dt = dt.replace(year=ts.year - 1)
             if dt > ts:
                 raise ValueError(f"Future-dated death: {dt} in {m[0]} / {name} {ts}")
         if name == "243890.htm" and "wird noch bekannt gegeben" in m.group(0):

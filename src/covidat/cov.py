@@ -1,13 +1,10 @@
 # ruff: noqa: PLR2004
 # mypy: ignore-errors
-import argparse
 import locale
 import logging
-import re
 import threading
 import typing
 from collections import Counter
-from collections.abc import Sequence
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
@@ -782,48 +779,6 @@ def enrich_bez(bez_orig, fs):
     return bez
 
 
-def plot_bez(df: pd.DataFrame, which: Sequence[str], **kwargs):
-    return sns.lineplot(
-        data=df[df["Bezirk"].str.fullmatch("|".join(re.escape(s) for s in which))],
-        x="Datum",
-        y="inz",
-        hue="Bezirk",
-        hue_order=which,
-        marker=".",
-        linewidth=1.1,
-        **kwargs,
-    )
-
-
-a4_dims = (11.7, 8.27)
-a3_dims = (a4_dims[1] * 2, a4_dims[0])
-a2_dims = (a3_dims[1] * 2, a3_dims[0])
-a5_dims = (a4_dims[1], a4_dims[0] / 2)
-
-
-def render_bez(df: pd.DataFrame, which: Sequence[str], figname: str):
-    fig, axs = plt.subplots(nrows=2, figsize=a4_dims, num=figname)
-    plot_bez(df, which, ax=axs[0], legend=False)
-    plot_bez(df, which, ax=axs[1])
-    axs[0].set_ylim(bottom=0)
-    ymax = axs[0].get_ylim()[1]  # type: float
-    axs[1].set_yscale("log", base=2)
-    axs[1].get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
-    axs[1].set_yticks([1, 2, 3, 5, 10, 20, 35, 50])
-    for ax in axs:
-        lineargs = {"color": "grey", "linewidth": 1}
-        # ax.axvline(x=date(2021, 7, 1), **lineargs)
-        # ax.axvline(x=date(2021, 6, 10), **lineargs)
-        # ax.axvline(x=date(2021, 6, 26), linewidth=1, color="r")
-        for y in (5, 10, 20, 50, 100, 200, 300, 400):
-            if y >= ymax:
-                break
-            ax.axhline(y=y, zorder=-1, **lineargs)
-    fig.legend(loc="lower left")
-    axs[1].get_legend().remove()
-    return fig
-
-
 kfz = None
 
 
@@ -1476,140 +1431,6 @@ def filterlatest(ds: pd.DataFrame, x="Datum") -> pd.DataFrame:
     return ds[ds[x] == ds[x].iloc[-1]]
 
 
-def print_predictions(faelle_at: pd.DataFrame, col: str, name: str, target: int = 400, days=14):
-    ds = faelle_at[col]
-    today = faelle_at.index.get_level_values("Datum")[-1]
-    cur_inz = ds.iloc[-1]
-    print(f"{name:40} (zuletzt {cur_inz:6.1f}) in {days:2.0f} Tagen / {target:4.0f} erreicht am:")
-    logdiff = np.log(target) - np.log(cur_inz)
-
-    def indays(n):
-        # Constant values (infinite n) or NaN never reach the target, a tiny growth practically never
-        if not abs(n) < 36500:
-            return "nie"
-        return (today + np.timedelta64(int(np.ceil(n)), "D")).strftime("%x")
-
-    def print_based_on_distance(label: str, distance: int, skip_recent: int = 1):
-        cur_inz = ds.iloc[-1 - skip_recent]
-        prev_inz = ds.iloc[-1 - skip_recent - distance]
-        g_inz = cur_inz / prev_inz
-        print(
-            f"  Bei {label:30} ({prev_inz:6.1f} * {g_inz:1.2f}): "
-            f"{cur_inz * g_inz ** (days / distance):4.1f} / {indays(logdiff / np.log(g_inz) * distance)}"
-        )
-
-    print_based_on_distance("heutigem Anstieg", distance=1, skip_recent=0)
-    print_based_on_distance("Anstieg vorgestern auf gestern", distance=1)
-    print_based_on_distance("aktuellem Wochenanstieg", distance=7)
-    print_based_on_distance("aktuellem 2-Wochenanstieg", distance=14)
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--only-predict", action="store_true")
-    args = parser.parse_args()
-
-    if not args.only_predict:
-        sns.set_style("whitegrid", {"axes.grid": False, "legend.fontsize": 8})
-        bez = load_bezirke()
-        enrich_inz(bez)
-        bez_recent = bez[bez["Datum"] >= pd.to_datetime(datetime.now(tz_vie).date() - timedelta(45))]
-        bez_today = filterlatest(bez_recent)
-        top = bez_today.sort_values(by="inz", ascending=False).iloc[:8]["Bezirk"]
-        render_bez(bez_recent, top, "Hochinzidenz").savefig("df-top.png")
-        hot = bez_today.sort_values(by="inz_g7", ascending=False).query("inz > 10").iloc[:8]["Bezirk"]
-        render_bez(bez_recent, hot, "Meiststeigend Woche & > 10").savefig("df-hot.png")
-        bez_of_interest = ("Wien", "Graz(Stadt)", "Linz(Stadt)")
-        render_bez(bez_recent, bez_of_interest, "Auswahl").savefig("df-selected.png")
-
-        plot_detail(
-            bez.query("Bezirk == 'Wels(Stadt)'").set_index("Datum"),
-            "Steigerungsrate Wels",
-        ).savefig("wels-detail.png")
-        plot_detail(
-            bez.query("Bezirk == 'Imst'").set_index("Datum"),
-            "Steigerungsrate Imst",
-        ).savefig("imst-detail.png")
-
-    faelle = load_faelle().set_index("Datum")
-    enrich_inz(faelle, catcol="BundeslandID")
-
-    faelle_at = faelle.query("Bundesland == 'Österreich'").copy()
-    with setlocale(""):
-        print_predictions(faelle_at, "ag55_inz", "Inzidenz 55+")
-        print_predictions(faelle_at, "agU55_inz", "Inzidenz U55")
-        print_predictions(faelle_at, "inz", "Inzidenz (Ges.)")
-        print_predictions(faelle_at, "inz", "Inzidenz (Ges.)", days=18, target=600)
-        faelle_at["AnzahlFaelle_a7"] = faelle_at["AnzahlFaelle"].rolling(7).mean()
-        print_predictions(faelle_at, "AnzahlFaelle_a7", "Neuinfektion", days=14, target=40_000)
-        print_predictions(
-            faelle_at,
-            "FZHospAlle_a3",
-            "Belege Betten (ges.) im 3-Tage-Schnitt",
-            target=2500,
-        )
-        print_predictions(
-            faelle_at,
-            "FZICU_a3",
-            "Belegte Betten (ICU) i.3TS. -- orange Zone",
-            target=600,
-            days=14,
-        )
-        print_predictions(
-            faelle_at,
-            "FZICU_a3",
-            "Belegte Betten (ICU) i.3TS. -- gelbe Zone",
-            target=200,
-            days=7,
-        )
-
-    if args.only_predict:
-        return
-
-    plot_detail(faelle_at, "Pandemieverlauf AT").savefig("timeline-at.png")
-
-    fig, axs = plt.subplots(
-        3,
-        3,
-        sharex=True,
-        sharey=True,
-        gridspec_kw={"hspace": 0.1, "wspace": 0.1},
-        num="Pandemieverlauf/Bundesland",
-        figsize=a2_dims,
-        dpi=200,
-        tight_layout=True,
-    )
-
-    ax: plt.Axes
-    # strict=False: The last entry (all of Austria) has its own plot
-    for idx, bundesland, ax in zip(range(9), BUNDESLAND_BY_ID.values(), axs.flat, strict=False):
-        y = idx % 3
-        ax.set_title(bundesland)
-        ax2 = plot_detail_ax(faelle[faelle["Bundesland"] == bundesland], ax)
-        if ax.get_legend():
-            ax.get_legend().remove()
-        if ax2.get_legend():
-            ax2.get_legend().remove()
-        ax.label_outer()
-        if y != 2:
-            ax2.set_yticklabels([])
-            ax2.set_ylabel(None)
-        if y != 0:
-            ax.set_ylabel(None)
-        ax.set_ylim(top=4, bottom=0.4)
-        ax2.set_ylim(bottom=0.1, top=2500)
-    handles = ax.get_legend_handles_labels()[0] + ax2.get_legend_handles_labels()[0]
-    labels = ax.get_legend_handles_labels()[1] + ax2.get_legend_handles_labels()[1]
-    fig.legend(handles, labels, loc="upper left")
-    fig.subplots_adjust(top=1, bottom=0, right=1, left=0, hspace=0, wspace=0)
-    fig.autofmt_xdate(which="major")
-    fig.savefig("timeline-bundesland.png", pad_inches=0, bbox_inches="tight")
-    # fig.subplots_adjust(top=0.9, bottom=0.1, right=0.9, left=0.1)
-    plt.close(fig)
-    del fig
-    plt.show()
-
-
 def set_percent_opts(ax: plt.Axes, freq=None, decimals=0, xmax=1):
     ax.get_yaxis().set_major_formatter(matplotlib.ticker.PercentFormatter(xmax=xmax, decimals=decimals))
     if freq is not None:
@@ -2094,7 +1915,3 @@ def bev_to_daily(
         pandembev = add_sum_rows(pandembev.to_frame(), "BundeslandID", 10)["AnzEinwohner"]
     pandembev.index = pandembev.index.reorder_levels(origlevels)
     return pandembev
-
-
-if __name__ == "__main__":
-    main()

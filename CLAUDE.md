@@ -32,8 +32,8 @@ See [README.md](README.md) for setup and environment variables, and
 - Run them with `notebooks/` as the working directory. `monitoring` and `zscores`
   must run without errors and take about a minute at most.
 - `covidat-old` takes about 2 minutes and needs data that has to be unpacked first,
-  see TODO.md. Even then, 24 cells fail without the full AGES history, plus 2 due to
-  `melt`. Compare the failing cells before and after a change.
+  see TODO.md. Even then, 24 cells fail without the full AGES history. Compare the
+  failing cells before and after a change.
 - `Sterbetafeln` lacks an input file, so most of its cells always fail.
 - When comparing outputs, ignore timestamps, memory addresses, line numbers in
   warnings and how text output is split into chunks.

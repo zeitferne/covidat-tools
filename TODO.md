@@ -10,11 +10,6 @@ Known issues that are not fixed yet, found while making the project ruff-clean
       cells `7dee00fd` (`Datum`) and `adeccba5` (`pubdate`) read it as UTC through
       `cov.parseutc_at`. The calendar day is never wrong, as the latest time is
       20:00. Fix: parse without `utc=True`, then `tz_localize("Europe/Vienna")`.
-- [ ] **`covidat-old`: `melt` fails with the current pandas** (2.3.3) in cell
-      `53527a78`: "`var_name` must be a scalar". The next code cell fails as a
-      result. Fix (tested): name the column levels with
-      `hdr.set_names(["Bundesland", "percentile"])` and drop the `var_name`
-      argument.
 - [ ] **`covidat-old`: calls without a required argument.** Only reached with
       `DISPLAY_SHORTRANGE_DIAGS = True`. `logview` is missing for `cov.plt_mdiff` in
       cells `31f60ff6`, `b2a8bdbc` and `786e061a` (4 calls), `sharey` for
@@ -24,8 +19,7 @@ Known issues that are not fixed yet, found while making the project ruff-clean
 
 The notebook expects unpacked input files, but covidat-data only has archives
 by now. With the data below in place (except for the full AGES history), 33 cells
-failed. 7 of those were due to a crash in `extractlk` that is fixed now, 2 to `melt`
-(see above).
+failed. 7 of those were due to a crash in `extractlk` and 2 to `melt`, both fixed now.
 
 Paths are relative to `COVAT_COLLECT_ROOT`, archives to `data/covid` in covidat-data:
 

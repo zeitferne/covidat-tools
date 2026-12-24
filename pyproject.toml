@@ -129,6 +129,9 @@ unfixable = [
   #"F401",   # Don't touch unused imports
 ]
 
+# Used on purpose in displayed text: figure dash, minus sign, multiplication sign
+allowed-confusables = ["‒", "−", "×"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["covidat"]
 

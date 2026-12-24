@@ -35,12 +35,12 @@
     // strip-notebook-output git filter may be configured to run nbconvert from
     // there.
     "source=covidat-tools-venv-${devcontainerId},target=/workspaces/covidat-tools/.venv,type=volume",
-    // uv's wheel/download cache, kept out of the image so that reinstalling
-    // after a rebuild (and creating hatch's environments, which use uv too)
-    // reuses what was already fetched.
+    // uv's wheel/download cache, kept out of the image so the postCreate
+    // `uv sync` after a rebuild reuses what it already fetched.
     "source=covidat-tools-uvcache-${devcontainerId},target=/home/vscode/.cache/uv,type=volume"
   ],
-  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  // The collect* scripts expect COVAT_COLLECT_ROOT to exist; it is not in git.
+  "postCreateCommand": "uv sync && mkdir -p tmpdata",
   "customizations": {
     "vscode": {
       "settings": {

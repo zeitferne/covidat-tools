@@ -1,4 +1,4 @@
-# Keep the Python version in step with requirements*.txt (compiled for it) and
+# Keep the Python version in step with .python-version and
 # .github/workflows/update-data.yaml.
 FROM mcr.microsoft.com/devcontainers/python:3.14
 
@@ -50,11 +50,6 @@ ENV UV_PYTHON_PREFERENCE=only-system
 
 # pipefail per RUN, since Podman/Buildah ignore SHELL (OCI image format).
 RUN set -o pipefail && curl -fsSL https://astral.sh/uv/install.sh | sh
-
-# Same version constraint as in .github/workflows/update-data.yaml. With pip,
-# because hatch uses it to install its plugins (hatch-pip-compile). No cache:
-# at run time, a volume is mounted over it anyway.
-RUN uv tool install --no-cache --with pip 'hatch~=1.16.5'
 
 # Native install: standalone binary, not npm.
 RUN set -o pipefail && curl -fsSL https://claude.ai/install.sh | bash

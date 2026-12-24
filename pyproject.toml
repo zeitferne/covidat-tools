@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling>=1.29.0"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
 
 [project]
 name = "covidat"
-dynamic = ["version"]
+version = "0.0.0"
 description = 'Tooling for covidat-data'
 readme = "README.md"
 requires-python = ">=3.14"
@@ -30,16 +30,6 @@ dependencies = [
   "odfpy"
 ]
 
-[project.optional-dependencies]
-notebooks = [
-  "colorcet",
-  "matplotlib",
-  "seaborn",
-  "scipy",
-  "jupyterlab",
-  "nbconvert"
-]
-
 [project.scripts]
 dldata = "covidat.dldata:main"
 collectshortage = "covidat.collectshortage:main"
@@ -51,74 +41,27 @@ Documentation = "https://github.com/zeitferne/covidat-tools#readme"
 Issues = "https://github.com/zeitferne/covidat-tools/issues"
 Source = "https://github.com/zeitferne/covidat-tools"
 
-[tool.hatch.env]
-requires = ["hatch-pip-compile>=1.11.6"]
-
-[tool.hatch.version]
-path = "src/covidat/__about__.py"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/covidat"]
-
-[tool.hatch.envs.default]
-pip-compile-resolver = "uv"
-pip-compile-installer = "uv"
-installer = "uv"
-type = "pip-compile"
-dependencies = [
+[dependency-groups]
+dev = [
+  "black",
   "coverage[toml]>=6.5",
-  "pytest",
-]
-
-[tool.hatch.envs.default.scripts]
-test = "pytest {args:tests}"
-test-cov = "coverage run -m pytest {args:tests}"
-cov-report = [
-  "- coverage combine",
-  "coverage report",
-]
-cov = [
-  "test-cov",
-  "cov-report",
-]
-
-[tool.hatch.envs.notebooks]
-pip-compile-resolver = "uv"
-pip-compile-installer = "uv"
-installer = "uv"
-type = "pip-compile"
-pip-compile-constraint = "default"
-template = "notebooks"
-features = ["notebooks"]
-
-[tool.hatch.envs.notebooks.scripts]
-serve = "jupyter lab notebooks/monitoring.ipynb"
-
-[tool.hatch.envs.lint]
-detached = true
-pip-compile-resolver = "uv"
-pip-compile-installer = "uv"
-installer = "uv"
-type = "pip-compile"
-dependencies = [
   "mypy>=1.0.0",
+  "pandas-stubs<3",
+  "pytest",
   "ruff>=0.0.243",
+  "types-dateparser",
 ]
-[tool.hatch.envs.lint.scripts]
-typing = "mypy --install-types --non-interactive  {args:--strict src}"
-style = [
-  "ruff {args:.}",
-  "black --check --diff {args:.}",
+notebooks = [
+  "colorcet",
+  "matplotlib",
+  "seaborn",
+  "scipy",
+  "jupyterlab",
+  "nbconvert",
 ]
-fmt = [
-  "black {args:.}",
-  "ruff --fix {args:.}",
-  "black {args:.}",
-]
-all = [
-  "style",
-  "typing",
-]
+
+[tool.uv]
+default-groups = ["dev", "notebooks"]
 
 [tool.black]
 target-version = ["py314"]
@@ -206,9 +149,6 @@ builtins-ignorelist = ["format"]
 source_pkgs = ["covidat", "tests"]
 branch = true
 parallel = true
-omit = [
-  "src/covidat/__about__.py",
-]
 
 [tool.coverage.paths]
 covidat = ["src/covidat", "*/covidat/src/covidat"]

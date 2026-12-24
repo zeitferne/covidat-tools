@@ -43,7 +43,6 @@ Source = "https://github.com/zeitferne/covidat-tools"
 
 [dependency-groups]
 dev = [
-  "black",
   "coverage[toml]>=6.5",
   "mypy>=1.0.0",
   "pandas-stubs<3",
@@ -62,11 +61,6 @@ notebooks = [
 
 [tool.uv]
 default-groups = ["dev", "notebooks"]
-
-[tool.black]
-target-version = ["py314"]
-line-length = 120
-skip-string-normalization = true
 
 [tool.ruff]
 target-version = "py314"
@@ -131,6 +125,9 @@ ignore = [
 unfixable = [
   #"F401",   # Don't touch unused imports
 ]
+
+[tool.ruff.format]
+quote-style = "preserve"
 
 [tool.ruff.isort]
 known-first-party = ["covidat"]

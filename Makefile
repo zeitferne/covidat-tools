@@ -5,8 +5,8 @@
 help:
 	@echo "  init       install all dependencies into .venv"
 	@echo "  serve      open the monitoring notebook in Jupyter Lab"
-	@echo "  fmt        black + ruff check --fix"
-	@echo "  lint       ruff check + black --check"
+	@echo "  fmt        ruff format + ruff check --fix"
+	@echo "  lint       ruff check + ruff format --check"
 	@echo "  typecheck  mypy --strict"
 	@echo "  check      lint + typecheck"
 	@echo "  update     upgrade all locked dependencies"
@@ -18,13 +18,13 @@ serve:
 	uv run jupyter lab notebooks/monitoring.ipynb
 
 fmt:
-	uv run black .
-	uv run ruff check --fix .
-	uv run black .
+	uv run ruff format
+	uv run ruff check --fix
+	uv run ruff format
 
 lint:
-	uv run ruff check .
-	uv run black --check --diff .
+	uv run ruff check
+	uv run ruff format --check --diff
 
 typecheck:
 	uv run mypy --strict src

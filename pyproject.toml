@@ -129,9 +129,6 @@ unfixable = [
   #"F401",   # Don't touch unused imports
 ]
 
-[tool.ruff.format]
-quote-style = "preserve"
-
 [tool.ruff.lint.isort]
 known-first-party = ["covidat"]
 

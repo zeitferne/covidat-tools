@@ -1770,7 +1770,7 @@ def set_date_opts(
             right=matplotlib.dates.date2num(xs.max()) + 0.5,
         )
     if labelrot:
-        plt.setp(ax.get_xticklabels(), rotation=40, ha='right', rotation_mode='anchor')
+        plt.setp(ax.get_xticklabels(), rotation=40, ha="right", rotation_mode="anchor")
 
 
 def plt_cat_dists(

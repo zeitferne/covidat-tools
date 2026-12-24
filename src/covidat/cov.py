@@ -1534,45 +1534,6 @@ BUNDESLAND_BY_ID = {
 }
 
 
-def load_gem_impfungen(daydate: date | None = None):
-    gis = add_date(
-        typing.cast(
-            pd.DataFrame,
-            pd.read_csv(
-                get_day_zip_name(
-                    daydate,
-                    "*_impfdaten_orig_csv_bmsgpk.zip",
-                    try_earlier=daydate is None,
-                    warn_yesterday=False,
-                ),
-                sep=";",
-                dayfirst=True,
-            ),
-        ),
-        "Datum",
-    )
-    gis["Gemeindecode"] = gis["Gemeindecode"].astype(str)
-    gis.set_index("Gemeindecode", inplace=True)
-    gis["BundeslandID"] = gis.index.get_level_values("Gemeindecode").str[0].astype(int)
-    gis["Bundesland"] = gis["BundeslandID"].astype(int).replace(BUNDESLAND_BY_ID)
-    gis["BezirkID"] = gis.index.get_level_values("Gemeindecode").str[0:3].astype(int)
-    return gis
-
-
-def group_impfungen_by_bez(gis: pd.DataFrame) -> pd.DataFrame:
-    bis = gis.groupby(["Bundesland", "BundeslandID", "BezirkID", "Datum"]).sum()
-
-    # Wien braucht eine Speziallösung da es in den AGES-Daten nicht
-    # in Bezirke eingeteilt ist, in den Impfdaten (Gemeindeebene) aber schon
-    bis.loc[("Wien", 9, 900, bis.index.get_level_values("Datum")[-1])] = bis.xs("Wien").sum()
-    bis.reset_index(["Bundesland", "BundeslandID"], inplace=True)
-
-    for pctcol in bis.columns:
-        if "Pro100" in pctcol:
-            bis[pctcol] = bis[pctcol.replace("Pro100", "")] / bis["Bevölkerung"] * 100
-    return bis
-
-
 def load_wahl():
     ws = typing.cast(
         pd.DataFrame,

@@ -5,8 +5,8 @@ See [README.md](README.md) for setup and environment variables, and
 
 ## Checks
 
-- `uv run ruff check` and `uv run ruff format`, both include the notebooks. `src`
-  is ruff-clean, the notebooks are being cleaned up step by step.
+- `uv run ruff check` and `uv run ruff format`, both include the notebooks.
+  Everything is ruff-clean, keep it that way.
 - `uv run mypy --strict src` has 42 known errors (December 2026). Do not add more.
 - There are no automated tests. For refactorings, compare the output before and
   after the change.

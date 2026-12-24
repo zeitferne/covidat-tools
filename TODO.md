@@ -18,6 +18,10 @@ Known issues that are not fixed yet, found while making the project ruff-clean
 - [ ] **`covidat-old`: false positives for B023** (15 findings) in cells
       `47c9f373` (`doplot`) and `18ddcfba` (`print_row`). Both functions are only
       called in the loop iteration that defines them. Fix: `noqa`.
+- [ ] **`covidat-old`: calls without a required argument.** Only reached with
+      `DISPLAY_SHORTRANGE_DIAGS = True`. `logview` is missing for `cov.plt_mdiff` in
+      cells `31f60ff6`, `b2a8bdbc` and `786e061a` (4 calls), `sharey` for
+      `cov.plt_mdiff1` in cell `0c646663`.
 - [ ] **Undefined names in `if False:` blocks** (F821, 20 findings). This code
       cannot run even when enabled. Decide for each block whether to repair or
       delete it.

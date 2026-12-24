@@ -3,13 +3,6 @@
 Known issues that are not fixed yet, found while making the project ruff-clean
 (December 2026). Notebook cells are given by cell ID, as cell numbers shift.
 
-## Notebooks
-
-- [ ] **`covidat-old`: Upper Austrian times are 1 hour (winter) or 2 hours
-      (summer) late.** `extractlk` writes Vienna local time without an offset, but
-      cells `7dee00fd` (`Datum`) and `adeccba5` (`pubdate`) read it as UTC through
-      `cov.parseutc_at`. The calendar day is never wrong, as the latest time is
-      20:00. Fix: parse without `utc=True`, then `tz_localize("Europe/Vienna")`.
 ## Running `covidat-old` again
 
 The notebook expects unpacked input files, but covidat-data only has archives

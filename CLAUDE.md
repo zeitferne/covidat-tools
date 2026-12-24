@@ -2,6 +2,8 @@
 
 See [README.md](README.md) for setup and environment variables, and
 [TODO.md](TODO.md) for known issues. Log problems you find but do not fix there.
+`collectwien` and `Sterbetafeln` are legacy: do not fix them, and log their issues in
+[legacy-todo.md](legacy-todo.md) instead.
 
 ## Checks
 

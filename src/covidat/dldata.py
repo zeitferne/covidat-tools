@@ -15,7 +15,7 @@ import typing
 import urllib.response
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from http import HTTPStatus
 from itertools import chain
 from os.path import basename
@@ -24,8 +24,6 @@ from typing import Any, Never
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlparse
 from urllib.request import urlopen
-from zipfile import ZipFile
-from zoneinfo import ZoneInfo
 
 from .dlutil import create_request, dl_with_header_cache, err_with_url, get_moddate, write_hdr_file
 from .util import DATAROOT, DL_TSTAMP_FMT, LOG_FORMAT, Openable, parse_statat_date
@@ -44,7 +42,6 @@ def _register_fn[TFn: Callable[..., object]](fn: TFn, registry: dict[str, TFn], 
 
 
 DateExtractor = Callable[[urllib.response.addinfourl, bytes], datetime | None]
-_date_extractors: dict[str, DateExtractor] = {}
 
 
 @dataclass(frozen=True, kw_only=True, match_args=False)
@@ -60,10 +57,6 @@ class DlCfg:
     extract_date: DateExtractor | datetime | None = None
     use_disposition_fname: bool = False
     fname_re_sub: tuple[re.Pattern[str], str] | None = None
-
-
-def date_extractor(fn: DateExtractor) -> DateExtractor:
-    return _register_fn(fn, _date_extractors)
 
 
 Downloader = Callable[[DlCfg], None]
@@ -307,34 +300,6 @@ def write_data_tmp(newpath: Path, data: bytes, cfg: DlCfg) -> Path:
     return dlpath
 
 
-@date_extractor
-def ages_versiondate(resp: urllib.response.addinfourl, data: bytes) -> datetime | None:
-    try:
-        with (
-            io.BytesIO(data) as data_io,
-            ZipFile(data_io) as zf,
-            zf.open("Version.csv") as verfile,
-            io.TextIOWrapper(verfile, encoding="utf-8") as verfile_s,
-        ):
-            ver = next(iter(csv.DictReader(verfile_s, delimiter=";")))["CreationDate"]
-    except Exception as exc:
-        md = get_moddate(resp.headers)
-        logger.error("Failed extract version, using Last-Modified %s date - 2h", md, exc_info=exc)
-        return md - timedelta(hours=2) if md is not None else None
-    return datetime.strptime(ver, "%d.%m.%Y %H:%M:%S").replace(tzinfo=ZoneInfo("Europe/Vienna"))
-
-
-@date_extractor
-def medshort_updatedate(_resp: urllib.response.addinfourl, data: bytes) -> datetime | None:
-    # Daten zuletzt aktualisiert am: 2022-12-10 00:31:12
-    tmatch = re.search(rb"aktualisiert am: ([0-9-]+ [0-9:]+)", data)
-    if not tmatch:
-        return None
-    return datetime.strptime(tmatch.group(1).decode("utf-8"), "%Y-%m-%d %H:%M:%S").replace(
-        tzinfo=ZoneInfo("Europe/Vienna")
-    )
-
-
 # For OGD definition see https://go.gv.at/ogdframede
 # https://neu.ref.wien.gv.at/at.gv.wien.ref-live/documents/20189/84932/Metadaten_data.gv.at_2.6_DE_20210907.pdf/34e12148-98dd-4e20-8b18-d9f8b4956b31
 # (note that Statistik Austria claims to use v2.3, see e.g.
@@ -543,10 +508,6 @@ def execute_dlset(
         v = dlset.pop(k, None)
         if v is not None:
             params[k] = v
-
-    extract_date = dlset.pop("extract_date", None)
-    if extract_date is not None:
-        params["extract_date"] = _date_extractors[extract_date]
 
     fname_re_sub = dlset.pop("fname_re_sub", None)
     if fname_re_sub is not None:

@@ -46,7 +46,6 @@ need first:
 
 ```bash
 uv run collectshortage
-uv run collecthydro
 uv run collectsvat
 ```
 
@@ -65,8 +64,6 @@ can also be useful if you plan to use R, Excel, etc. to analyze the data:
 
   This script is built to run without any library dependencies, for speedier
   execution of the "no-op" path in GitHub actions.
-* [**collecthydro:**](src/covidat/collecthydro.py) Assembles collected abwassermonitoring data files into one
-  csv file per data type (blverlauf, natmon_01)
 * [**collectshortage:**](src/covidat/collectshortage.py) Summarizes collected basg-medicineshortage data into a
   single csv (count of limited products per day, usage (human/animal), and type
   of limitation)
@@ -82,5 +79,7 @@ These scripts read these environment variables (via [`util.py`](src/covidat/util
 Of historical interest is also
 [`cmpdead.py`](https://github.com/zeitferne/covidat-tools/blob/28494091bda8448d634d9245caea18160b1f2612/src/covidat/cmpdead.py)
 which was used to generate & post the tweets of <https://twitter.com/covidatTicker>. It was
-removed from the current version, together with other code that was only used by it and the
-notebooks that are not updated anymore.
+removed in a cleanup in December 2026, together with other code that is not used anymore, e.g.
+for wastewater monitoring, EuroMOMO z-scores and downloads that do not exist anymore. See the
+[last commit before the cleanup](https://github.com/zeitferne/covidat-tools/tree/54e49a6fbda1d09c1fed83326e435fde2aa26b1a)
+for all of it.

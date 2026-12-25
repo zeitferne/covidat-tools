@@ -2,7 +2,6 @@ import os
 import os.path
 import re
 import shlex
-import subprocess
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
@@ -12,7 +11,6 @@ from subprocess import check_call
 
 def main() -> None:
     parser = ArgumentParser()
-    parser.add_argument("--sync-to-s3")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--notebook", type=Path)
     args = parser.parse_args()
@@ -80,9 +78,6 @@ def main() -> None:
         html = pdir_pat.sub(b"...", html)
         with open(fname, "wb") as htmlfile:
             htmlfile.write(html)
-
-    if args.sync_to_s3:
-        subprocess.check_call(["aws", "s3", "sync", output_dir, "s3://" + args.sync_to_s3, "--delete"])
 
 
 if __name__ == "__main__":

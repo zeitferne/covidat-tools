@@ -3,7 +3,7 @@
 See [README.md](README.md) for setup and environment variables, and
 [TODO.md](TODO.md) for known issues. Log problems you find but do not fix there.
 
-The legacy notebooks `covidat-old` and `Sterbetafeln` were removed in December 2026, but
+The notebooks `covidat-old`, `Sterbetafeln` and `zscores` were removed in December 2026, but
 their last versions are still published in the `gh-pages` branch. Do not delete them there.
 
 ## Checks
@@ -30,8 +30,8 @@ their last versions are still published in the `gh-pages` branch. Do not delete 
   somewhere else. Outputs are not committed: the `strip-notebook-output` git filter
   removes them, but it has to be configured in each clone.
 - Refer to cells by cell ID, as cell numbers shift.
-- Run them with `notebooks/` as the working directory. `monitoring` and `zscores`
-  must run without errors and take about a minute at most.
+- Run them with `notebooks/` as the working directory. `monitoring` must run without
+  errors and take about a minute at most.
 - When comparing outputs, ignore timestamps, memory addresses, line numbers in
   warnings and how text output is split into chunks.
 

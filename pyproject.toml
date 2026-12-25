@@ -30,7 +30,6 @@ dependencies = [
 [project.scripts]
 dldata = "covidat.dldata:main"
 collectshortage = "covidat.collectshortage:main"
-collecthydro = "covidat.collecthydro:main"
 collectsvat = "covidat.collectsvat:main"
 
 [project.urls]

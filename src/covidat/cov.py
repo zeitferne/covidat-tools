@@ -2,7 +2,6 @@
 import logging
 import typing
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
@@ -13,8 +12,6 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 import pandas as pd
-import seaborn as sns
-from cycler import cycler
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure, SubFigure
 from matplotlib.typing import ColorType
@@ -27,13 +24,6 @@ logger = logging.getLogger(__name__)
 
 un_cmap = "cet_rainbow4"
 un_l_cmap = "YlOrRd"
-
-
-# with plt.rc_context({'axes.prop_cycle': cycler(color=sns.color_palette("rainbow", n_colors=10))}):
-
-
-def with_palette(palette: str | Sequence[ColorType], n_colors: int = 10) -> AbstractContextManager[None]:
-    return plt.rc_context({"axes.prop_cycle": cycler(color=sns.color_palette(palette, n_colors=n_colors))})
 
 
 def labelend2(

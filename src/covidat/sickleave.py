@@ -1,3 +1,5 @@
+"""Sick leave (monthly reports of the social insurance): collect all reports into one table and load it."""
+
 import re
 from itertools import chain
 from pathlib import Path
@@ -6,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from . import util
+from .covdata import add_sum_rows
 
 
 def _ks_colnames(sfx: str) -> list[str]:
@@ -17,9 +20,15 @@ KS_COLNAMES = ["id", "insurer", *_ks_colnames("-ArbeiterInnen"), *_ks_colnames("
 KS_FNAME_RE = re.compile(r"Mb_(\d\d)(\d\d)")
 
 SVDIRNAME = "sozialversicherung-monatsberichte"
+COLLECTDIR = util.COLLECTROOT / SVDIRNAME
+KS_FILE = COLLECTDIR / "ks_all.csv"
+
+# Last month of a season. The "jun_*" columns are relative to it.
+KS_ANCHOR_MONTH = 6
+KS_ANCHOR_MONTH_NAME = "JUN"
 
 
-def load_ks(pth: Path) -> pd.DataFrame:
+def load_report(pth: Path) -> pd.DataFrame:
     m = KS_FNAME_RE.fullmatch(pth.stem)
     if not m:
         raise ValueError("Unexpected filename stem: '" + pth.stem + "' in: " + str(pth))
@@ -51,7 +60,7 @@ def collect_ks() -> pd.DataFrame:
     svdir = util.DATAROOT / SVDIRNAME
     # Sort, since glob order is arbitrary and drop_duplicates below must keep the newest report's values.
     pths = sorted(chain(svdir.glob("Mb_????.xls*"), svdir.glob("Monatsbericht_????.xlsx")))
-    ks = pd.concat([load_ks(pth) for pth in pths])
+    ks = pd.concat([load_report(pth) for pth in pths])
     ks.replace(
         {"insurer": "I n s g e s a m t|insgesamt|ASVG-Krankenkassen"},
         "Insgesamt",
@@ -102,11 +111,56 @@ def collect_ks() -> pd.DataFrame:
     return ks.sort_index()
 
 
+def load_ks() -> pd.DataFrame:
+    """Load the table collected by `main`, with totals over all employment types and derived columns."""
+    ks = pd.read_csv(
+        KS_FILE,
+        sep=";",
+        encoding="utf-8",
+        dtype={"date": pd.PeriodDtype("M")},
+        index_col=["date", "insurer", "employment"],
+    )
+    months = pd.PeriodIndex(ks.index.get_level_values("date"))
+    ks["jun_year"] = months.asfreq("Y-" + KS_ANCHOR_MONTH_NAME).year - 1
+    if KS_ANCHOR_MONTH == 12:  # noqa: PLR2004
+        ks["jun_year_l"] = (ks["jun_year"] + 1).astype(str)
+    else:
+        ks["jun_year_l"] = ks["jun_year"].astype(str) + "/" + ((ks["jun_year"] + 1) % 100).astype(str)
+    ks["jun_month"] = (months.month - 1 + (12 - KS_ANCHOR_MONTH)) % 12 + 1
+    ks["cases_n"] = ks["cases"] / months.days_in_month * 30
+    ks["m_start"] = months.start_time
+
+    # ks["qyear"] = ks["qdate"].dt.qyear
+    ks = add_sum_rows(
+        ks,
+        "employment",
+        "Insgesamt",
+        {
+            "insured": "sum",
+            "cases": "sum",
+            "cases_n": "sum",
+            "active_end": "sum",
+            "jun_year": "first",
+            "jun_year_l": "first",
+            "jun_month": "first",
+            "m_start": "first",
+        },
+    )
+
+    ks["active_end_pp"] = ks["active_end"] / ks["insured"]
+    ks["cases_pp_n30"] = ks["cases_n"] / ks["insured"]
+    ks["cases_pp_raw"] = ks["cases"] / ks["insured"]
+    # ks_s["cases_pp_n30"] = ks_s["cases_n"] / ks_s["insured"]
+    # ks_s["active_end_pp"] = ks_s["active_end"] / ks_s["insured"]
+    # ks["m_start"] = ks0["date"].dt.start_time
+    # display(ks_s.query("insurer == 'Insgesamt' and employment != 'angest'")[["jun_year", "month"]])
+    return ks
+
+
 def main() -> None:
-    outdir = util.COLLECTROOT / SVDIRNAME
     data = collect_ks()
-    outdir.mkdir(parents=True, exist_ok=True)
-    data.to_csv(outdir / "ks_all.csv", sep=";", encoding="utf-8")
+    COLLECTDIR.mkdir(parents=True, exist_ok=True)
+    data.to_csv(KS_FILE, sep=";", encoding="utf-8")
 
 
 if __name__ == "__main__":

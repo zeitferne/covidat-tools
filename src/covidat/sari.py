@@ -1,0 +1,131 @@
+"""Hospital admissions with severe acute respiratory infections (SARI): load all published reports.
+
+The tables ("hist") contain every report: `FileDate` is when it was published, `Datum` the week of admission.
+"""
+
+import logging
+from datetime import timedelta
+from typing import cast
+
+import numpy as np
+import pandas as pd
+
+from .covdata import loadall_csv, sum_rows
+
+logger = logging.getLogger(__name__)
+
+DIAGNOSES = ["COVID", "Influenza", "RSV", "Pneumokokken", "Sonstige"]
+
+_REN_COMMON = {
+    "STATION": "Station",
+    "AUFNAHMEN": "Aufnahmen",
+    "INFLUENZA": "Influenza",
+    "PNEUMOKOKKEN": "Pneumokokken",
+    "SONSTIGE": "Sonstige",
+}
+
+_USUAL_WEEKDAY = 1  # Tuesday
+
+
+def _normalize_common(sari: pd.DataFrame, blcol: str) -> pd.DataFrame:
+    sari = sari.copy().reset_index()
+    sari.loc[~pd.isna(sari["JAHR"]), "KW"] = (
+        sari["KW"].astype(str) + ". KW " + sari.loc[~pd.isna(sari["JAHR"]), "JAHR"].astype(int).astype(str)
+    )
+    sari["Datum"] = pd.to_datetime(sari["KW"] + " 1", format="%V. KW %G %u")  # .dt.to_period("W")
+    last_mdate = None
+    frames = []
+    for _, grp in sari.groupby("FileDate", as_index=False, sort=False):
+        mdate = grp["Datum"].max()
+        if last_mdate is None or last_mdate < mdate:
+            last_mdate = mdate
+            frames.append(grp)
+    sari = pd.concat(frames)
+
+    sari["Bundesland"] = sari[blcol].map(
+        {
+            "BGL": "Burgenland",
+            "KTN": "Kärnten",
+            "NÖ": "Niederösterreich",
+            "OÖ": "Oberösterreich",
+            "SBG": "Salzburg",
+            "ST": "Steiermark",
+            "T": "Tirol",
+            "V": "Vorarlberg",
+            "W": "Wien",
+        }
+    )
+    assert not pd.isna(sari["Bundesland"]).any()
+
+    sari.rename(columns=_REN_COMMON, errors="raise", inplace=True)
+    return sari
+
+
+def load_by_hospital() -> pd.DataFrame:
+    """Load admissions by location of the hospital."""
+    sari = loadall_csv("sari/SARI_Region_Krankenanstalt_v202*_*_*.csv", min_distance=timedelta(2))
+    sari = _normalize_common(sari, "BUNDESLAND")
+    sari.set_index(["FileDate", "Datum", "Bundesland", "Station"], inplace=True, verify_integrity=True)
+    sari.sort_index(inplace=True)
+    return sari
+
+
+def load_by_patient() -> pd.DataFrame:
+    """Load admissions by residence, age and sex of the patient."""
+    sari = loadall_csv("sari/SARI_Wohnregion_Patient_v202*_*_*.csv", min_distance=timedelta(2))
+    sari = _normalize_common(sari, "WOHNORT")
+
+    sari.rename(
+        columns={
+            "GESCHLECHT": "Geschlecht",
+            "ALTERSGRUPPE": "Altersgruppe",
+            "BEV_ZAHL": "AnzEinwohner",
+        },
+        errors="raise",
+        inplace=True,
+    )
+
+    sari["AgeFrom"] = sari["Altersgruppe"].map(
+        {"0 - 4": 0, "5 - 14": 5, "15 - 29": 15, "30 - 44": 30, "45 - 59": 45, "60 - 69": 60, "70 - 79": 70, "80+": 80}
+    )
+    assert np.isfinite(sari["AgeFrom"]).all()
+    sari.set_index(
+        ["FileDate", "Datum", "Bundesland", "Station", "AgeFrom", "Geschlecht"],
+        inplace=True,
+        verify_integrity=True,
+    )
+    sari.sort_index(inplace=True)
+    return sum_rows(
+        sari,
+        "Station",
+        "alle",
+        {k: "sum" if k not in ("AnzEinwohner", "Altersgruppe") else "first" for k in sari.columns},
+    ).reset_index("Station", drop=True)
+
+
+def last_report_date(hist: pd.DataFrame) -> pd.Timestamp:
+    return cast(pd.Timestamp, hist.index.get_level_values("FileDate").max())
+
+
+def last_report(hist: pd.DataFrame) -> pd.DataFrame:
+    return cast(pd.DataFrame, hist.xs(last_report_date(hist), level="FileDate", drop_level=False))
+
+
+def stamp(hist: pd.DataFrame) -> str:
+    return "Stand " + last_report_date(hist).strftime("%d.%m.%y")
+
+
+def warn_on_unusual_weekday(hist: pd.DataFrame) -> None:
+    dt = last_report_date(hist)
+    if dt.weekday() != _USUAL_WEEKDAY:
+        logger.warning(
+            "Aktueller SARI-%s nicht wie üblich vom Dienstag sondern %s: "
+            "Schätzungen sind vermutlich falsch bzw. biased!",
+            stamp(hist),
+            dt.strftime("%A"),
+        )
+
+
+def limit_dates(hist: pd.DataFrame, idxname: str = "Datum", days: int = 500) -> pd.DataFrame:
+    dates = hist.index.get_level_values(idxname)
+    return cast(pd.DataFrame, hist[dates > dates.max() - timedelta(days)])

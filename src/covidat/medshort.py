@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Medicine shortages (BASG): collect counts per day and load the shortage lists."""
 
 import csv
 import itertools
@@ -7,6 +8,7 @@ import sys
 import traceback
 import warnings
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,10 @@ import pandas as pd
 from . import util
 
 logger = logging.getLogger(__name__)
+
+DATADIR = util.DATAROOT / "basg-medicineshortage"
+COLLECTDIR = util.COLLECTROOT / "medshort"
+COUNTS_FILE = COLLECTDIR / "medshort_ex.csv"
 
 
 def norm_name(name: pd.Series[str]) -> pd.Series[str]:
@@ -30,7 +36,7 @@ def norm_name(name: pd.Series[str]) -> pd.Series[str]:
 
 
 def load_azr() -> pd.DataFrame:
-    cachefile = util.COLLECTROOT / "medshort/ASP-Register.csv"
+    cachefile = COLLECTDIR / "ASP-Register.csv"
     try:
         azr = pd.read_csv(
             cachefile,
@@ -43,8 +49,7 @@ def load_azr() -> pd.DataFrame:
     except FileNotFoundError:
         logger.info("Regenerating ASP-Register cache...")
         srcs = []
-        aspdir = util.DATAROOT / "basg-medicineshortage"
-        for srcname in sorted(aspdir.glob("ASP-Register_2*.xlsx")):
+        for srcname in sorted(DATADIR.glob("ASP-Register_2*.xlsx")):
             srcs.append(pd.read_excel(srcname, header=0))
         azr = pd.concat(srcs)
         azr.to_csv(cachefile, index=False)
@@ -55,7 +60,7 @@ def load_azr() -> pd.DataFrame:
     azr0 = azr.loc[msk].copy()
     azr0["Zulassungsnummer"] = azr0["Zulassungsnummer"].str.replace("[-,][^/]+$", "", regex=True, n=1)
     azr["nkey"] = norm_name(azr["Name"])
-    azr_m = pd.read_csv(util.DATAROOT / "basg-medicineshortage/ASP-Missing.csv", sep=";")
+    azr_m = pd.read_csv(DATADIR / "ASP-Missing.csv", sep=";")
     return pd.concat([azr, azr0, azr_m]).reset_index(drop=True)
 
 
@@ -76,6 +81,9 @@ cat_prio = [
     "teilweise verfügbar",
     "verfügbar",
 ][::-1]
+
+# Without "verfügbar": Such entries are not shortages
+ShortageStatus = pd.CategoricalDtype(cat_prio[1:], ordered=True)
 
 
 def load_veasp_xml(fname: util.Openable, azr: pd.DataFrame, *, only_statagg: bool) -> pd.DataFrame:
@@ -225,12 +233,51 @@ def collectshortage_ex(dirname: util.Openable, outname: util.Openable) -> None:
                 )
 
 
-def main() -> None:
-    collectdir = util.COLLECTROOT / "medshort"
-    collectdir.mkdir(parents=True, exist_ok=True)
-    datadir = util.DATAROOT / "basg-medicineshortage"
+def load_human_counts() -> pd.DataFrame:
+    """Load the number of limited human medicines per day and status, as collected by `main`."""
+    counts = pd.read_csv(COUNTS_FILE, encoding="utf-8", sep=";").query(
+        "Datum >= '2022-12-01' and (SourceFormat == 'xml' or Datum <= '2023-06-25')"
+    )
+    # display(counts.query("Availability == 'verfügbar'"))
+    counts = counts.query("Availability != 'verfügbar' and Usage == 'Human'").copy()
+    counts["Datum"] = pd.to_datetime(counts["Datum"], format="%Y-%m-%d")
+    # counts["Datum_n"] = matplotlib.dates.date2num(counts["Datum"])
+    counts["Availability"] = counts["Availability"].astype(ShortageStatus)
+    counts.sort_values(["Availability"], kind="stable", inplace=True, ascending=False)
+    counts.sort_values(["Datum"], kind="stable", inplace=True, ascending=True)
+    return counts.reset_index(drop=True)
 
-    collectshortage_ex(datadir, collectdir / "medshort_ex.csv")
+
+@dataclass(frozen=True, kw_only=True)
+class ShortageList:
+    """All limited medicines at one point in time."""
+
+    date: datetime
+    data: pd.DataFrame
+
+
+def load_newest_lists(n: int) -> list[ShortageList]:
+    """Load the newest `n` lists, newest first. Lists that cannot be loaded are skipped."""
+    azr = load_azr()
+    result: list[ShortageList] = []
+    for fname in sorted(DATADIR.glob("VertriebseinschraenkungenASP_*_*.xml"), reverse=True):
+        if len(result) == n:
+            break
+        try:
+            data = load_veasp_xml(fname, azr, only_statagg=False)
+        except Exception as exc:
+            logger.warning("%s: %r", fname.name, exc)
+            continue
+        data["Status"] = data["Status"].astype(ShortageStatus)
+        result.append(ShortageList(date=util.fdate_from_fname(fname).astimezone(util.TZ_AT), data=data))
+    if len(result) < n:
+        raise ValueError(f"Only {len(result)} of {n} lists could be loaded")
+    return result
+
+
+def main() -> None:
+    COLLECTDIR.mkdir(parents=True, exist_ok=True)
+    collectshortage_ex(DATADIR, COUNTS_FILE)
 
 
 if __name__ == "__main__":

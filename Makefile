@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help init serve fmt lint typecheck check update
+.PHONY: help init serve fmt lint typecheck test backtest check update
 
 help:
 	@echo "  init       install all dependencies into .venv"
@@ -8,7 +8,9 @@ help:
 	@echo "  fmt        ruff format + ruff check --fix"
 	@echo "  lint       ruff check + ruff format --check"
 	@echo "  typecheck  mypy --strict"
-	@echo "  check      lint + typecheck"
+	@echo "  test       pytest"
+	@echo "  backtest   compare past SARI estimates with later reports, needs covidat-data"
+	@echo "  check      lint + typecheck + test"
 	@echo "  update     upgrade all locked dependencies"
 
 init:
@@ -29,7 +31,13 @@ lint:
 typecheck:
 	uv run mypy --strict src
 
-check: lint typecheck
+test:
+	uv run pytest
+
+backtest:
+	uv run python tests/backtest_sari.py
+
+check: lint typecheck test
 
 update:
 	uv lock --upgrade

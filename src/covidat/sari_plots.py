@@ -16,10 +16,13 @@ from matplotlib.axes import Axes
 
 from . import cov
 from .covdata import EstiInfo, add_sum_rows, calc_esti, sum_rows
-from .sari import DIAGNOSES, limit_dates, stamp
+from .sari import DIAGNOSES, definition_changes, limit_dates, stamp
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
 NDAYS_YEAR = 380
+NDAYS_LINES = 500
+
+_RANGE_LABEL = "90-%-Prognoseintervall"
 
 
 def _diagnosis_label(diagnosis: str) -> str:
@@ -39,10 +42,8 @@ def plt_admissions(
     splitcol: str = "Bundesland",
     showsum: bool = True,
     bigsum: bool = True,
-    show_older_estimates: bool = False,
 ) -> None:
     """Plot admissions per `splitcol`, and if `bigsum`, estimates for their sum in detail."""
-    hist = limit_dates(hist, days=NDAYS_YEAR)
     standstr = stamp(hist)
     name = pltcol if pltcol == "Aufnahmen" else pltcol + "-Aufnahmen"
     icols = pltcol.split("+")
@@ -59,12 +60,16 @@ def plt_admissions(
     if not estimate or not showsum or not bigsum:
         return
 
-    esti = calc_esti(sari.xs(sumname, level=splitcol)[pltcol], local_esti=show_older_estimates)
-    _plt_sum_estimate(esti, place, pltcol, name, standstr, show_older_estimates=show_older_estimates)
+    esti = calc_esti(
+        sari.xs(sumname, level=splitcol)[pltcol],
+        days=NDAYS_YEAR,
+        definition_changes=definition_changes(pltcol),
+    )
+    _plt_sum_estimate(esti, place, pltcol, name, standstr)
     _plt_correction_factors(esti, place, name)
     last = _last_values(esti, pltcol)
     _plt_growth(
-        last.mul(esti.change_compl["median"], fill_value=1).reset_index("i_age", drop=True).sort_index(),
+        _apply_factors(last, esti.change_compl["median"], esti).reset_index("i_age", drop=True).sort_index(),
         f"Österreich: Geschätzte SARI-{name}",
         standstr,
     )
@@ -76,13 +81,21 @@ def _last_values(esti: EstiInfo, col: str) -> pd.Series[float]:
     return cast("pd.Series[float]", single.loc[single["FileDate"] == single["FileDate"].max(), col])
 
 
+def _apply_factors(last: pd.Series[float], factors: pd.Series[float], esti: EstiInfo) -> pd.Series[float]:
+    """Correct the values. Old weeks without a factor are regarded as final, new ones become nan."""
+    ages = last.index.get_level_values("i_age")
+    by_age = factors.reindex(ages)
+    return last * by_age.where(by_age.notna() | (ages <= esti.esti_len), 1).to_numpy()
+
+
 def _plt_admissions_grid(
     sari: pd.DataFrame, place: str, pltcol: str, name: str, splitcol: str, *, estimate: bool
 ) -> None:
-    fdates = sari.index.unique("FileDate")
+    recent = limit_dates(sari, days=NDAYS_YEAR)
+    fdates = recent.index.unique("FileDate")
     fig, axs = cov.plt_mdiff(
-        sari.xs(fdates[-1], level="FileDate", drop_level=False).reset_index(),
-        sari.xs(fdates[-2], level="FileDate", drop_level=False).reset_index(),
+        recent.xs(fdates[-1], level="FileDate", drop_level=False).reset_index(),
+        recent.xs(fdates[-2], level="FileDate", drop_level=False).reset_index(),
         splitcol,
         vcol=pltcol,
         rwidth=1,
@@ -97,13 +110,13 @@ def _plt_admissions_grid(
     border = matplotlib.dates.date2num(sari.index.get_level_values("Datum")[-1]) - 7 * 2 - 3.5
     for ax, (_bl, sari0) in zip(axs.flat, sari.groupby(splitcol, sort=False), strict=False):
         if estimate:
-            esti = calc_esti(sari0[pltcol])
+            esti = calc_esti(sari0[pltcol], days=NDAYS_YEAR, definition_changes=definition_changes(pltcol))
             last = _last_values(esti, pltcol).iloc[: esti.esti_len]
             # display(pltcol, _bl, last, esti.change_agg_inner_cum)
             ax.fill_between(
                 last.index.get_level_values("Datum"),
-                last * esti.change_compl["min"],
-                last * esti.change_compl["max"],
+                last * esti.change_compl["low"],
+                last * esti.change_compl["high"],
                 color="C0",
                 alpha=0.15,
             )
@@ -116,9 +129,7 @@ def _plt_admissions_grid(
     cov.stampit(fig, DATASOURCE)
 
 
-def _plt_sum_estimate(
-    esti: EstiInfo, place: str, pltcol: str, name: str, standstr: str, *, show_older_estimates: bool
-) -> None:
+def _plt_sum_estimate(esti: EstiInfo, place: str, pltcol: str, name: str, standstr: str) -> None:
     fig, ax = plt.subplots(layout="constrained")
     fig.suptitle(f"Österreich: Gemeldete & Geschätzte SARI-{name} (aus Daten nach {place})")
 
@@ -128,16 +139,13 @@ def _plt_sum_estimate(
     prev = sariat.loc[sariat["FileDate"] == sariat["FileDate"].unique()[-2], pltcol]
     ax.plot(prev.reset_index("i_age", drop=True), marker=".", ls="--", label="Vorheriger Stand", color="C0")
 
-    if show_older_estimates:
-        _plt_older_estimates(ax, esti, pltcol)
-
     ax.fill_between(
         last.index.get_level_values("Datum"),
-        (last * esti.change_compl["min"]).reset_index("i_age", drop=True),
-        (last * esti.change_compl["max"]).reset_index("i_age", drop=True),
+        (last * esti.change_compl["low"]).reset_index("i_age", drop=True),
+        (last * esti.change_compl["high"]).reset_index("i_age", drop=True),
         color="C1",
         alpha=0.15,
-        label="Beobachtete Schwankungsbreite",
+        label=_RANGE_LABEL,
         zorder=1,
     )
 
@@ -159,26 +167,6 @@ def _plt_sum_estimate(
     cov.stampit(fig, f"{DATASOURCE}, SARI: {standstr}")
 
 
-def _plt_older_estimates(ax: Axes, esti: EstiInfo, pltcol: str) -> None:
-    """Show how the last three reports would have been estimated. Needs `local_esti`."""
-    sariat = esti.change_single
-    for fd, sariat_fd in (
-        sariat.loc[sariat["FileDate"] >= sariat["FileDate"].unique()[-3]]
-        .sort_values("FileDate", kind="stable", ascending=False)
-        .groupby("FileDate", as_index=False, sort=False)
-    ):
-        sariat0 = sariat_fd.reset_index("i_age").sort_index()
-        first_esti = sariat0.index.max() - esti.esti_len * timedelta(7)
-        params: dict[str, Any] = {"color": "C1", "marker": "s", "lw": 0.5, "alpha": 0.7, "markersize": 4}
-        if fd == sariat["FileDate"].max():
-            params |= {"label": "Schätzung mit aktuellsten Quoten"}
-            locname = "Konservative Schätzung lt Beesley LJ et al. 2022 Eq(8)"
-        else:
-            locname = None
-        ax.plot(sariat0[pltcol] * sariat0["change_rel_cum"].loc[first_esti:], **params)
-        ax.plot(sariat0[pltcol] * sariat0["change_loc"].loc[first_esti:], color="k", marker="x", label=locname)
-
-
 def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
     # display(esti.change_single)
     fig, ax = plt.subplots(layout="constrained")
@@ -189,8 +177,9 @@ def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
     ax.set_xlabel("Datenalter (Wochen bzw. Aktualisierungszyklen)")
     cc = esti.change_compl.head(10)
     i_age = cc.index.get_level_values("i_age")
-    ax.fill_between(i_age, cc["min"], cc["max"], alpha=0.3, color="C1")
-    ax.plot(i_age, cc["median"], marker="o")
+    ax.fill_between(i_age, cc["low"], cc["high"], alpha=0.3, color="C1", label=_RANGE_LABEL)
+    ax.plot(i_age, cc["median"], marker="o", label="Median")
+    ax.legend()
     ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator("auto", integer=True))
     # display(esti.change_compl.style.set_caption(pltcol))
 
@@ -215,6 +204,7 @@ def _plt_growth(data: pd.Series[float], ttl: str, standstr: str) -> None:
     fig, ax = plt.subplots()
     color = sns.color_palette(n_colors=1)[0]
 
+    data = data.loc[: data.last_valid_index()]  # The newest may have no estimate
     gchange = data / data.shift()
     change = _growth_to_y(gchange)
     ax.axhline(0, color="k", lw=1, zorder=1)
@@ -357,13 +347,13 @@ def plt_by_diagnosis(
     cum: bool = False,
     include_others: bool = True,
 ) -> None:
-    sariat = limit_dates(hist)
+    sariat = hist
     if state:
         sariat = cast(pd.DataFrame, sariat.xs(state, level="Bundesland"))
     diags = [d for d in DIAGNOSES if include_others or d != "Sonstige"]
     sariat = sariat[diags].groupby(["FileDate", "Datum"]).sum()
     ttl = f"{state or 'Österreich'}: SARI-Krankenhaus-Aufnahmen je Diagnose"
-    _plt_estimated_lines(sariat, ttl, stamp(hist), log=log, cum=cum)
+    _plt_estimated_lines(sariat, ttl, stamp(hist), {d: definition_changes(d) for d in diags}, log=log, cum=cum)
 
 
 def plt_by_state(
@@ -375,31 +365,34 @@ def plt_by_state(
     cum: bool = False,
 ) -> None:
     """`population` must be daily and have the index levels BundeslandID, Bundesland and Datum."""
-    diags = [diagnosis] if diagnosis else DIAGNOSES
-    sariat = (
-        limit_dates(hist)[diags].groupby(["Bundesland", "FileDate", "Datum"]).sum().sum(axis=1).unstack("Bundesland")
-    )
+    col = diagnosis or "Aufnahmen"  # Not the sum of the diagnoses, as patients can have more than one
+    sariat = hist.groupby(["Bundesland", "FileDate", "Datum"])[col].sum().unstack("Bundesland")
     ttl = f"{diagnosis + '-' if diagnosis else ''}SARI-Krankenhaus-Aufnahmen je Bundesland"
-    _plt_estimated_lines(sariat, ttl, stamp(hist), log=log, cum=cum, population=population)
+    changes = dict.fromkeys(sariat.columns, definition_changes(col))
+    _plt_estimated_lines(sariat, ttl, stamp(hist), changes, log=log, cum=cum, population=population)
 
 
 def _plt_estimated_lines(
     sariat: pd.DataFrame,
     ttl: str,
     standstr: str,
+    changes: dict[str, list[pd.Timestamp]],
     *,
     log: bool,
     cum: bool,
     population: pd.Series[float] | None = None,
 ) -> None:
-    """Plot one line per column. If `population` is given, the columns must be states."""
+    """Plot one line per column. If `population` is given, the columns must be states.
+
+    `changes` are the `definition_changes` of each column.
+    """
     fig, ax = plt.subplots(layout="constrained")
     if log:
         cov.set_logscale(ax)
     ymax = 10.0
     for cname in sariat.columns:
         # print(f"{cname=}")
-        esti = calc_esti(sariat[cname])
+        esti = calc_esti(sariat[cname], days=NDAYS_LINES, definition_changes=changes[cname])
         last = _last_values(esti, cname)
         if population is not None:
             bev = population.xs(cname, level="Bundesland").droplevel("BundeslandID")
@@ -416,7 +409,7 @@ def _plt_estimated_lines(
         )
         ymax = max(ymax, line_ymax)
     ax.set_ylim(bottom=0.9 if log else 0, top=ymax * (1.5 if log else 1.05))
-    ax.set_xlim(left=sariat.index.get_level_values("Datum").min())
+    ax.set_xlim(left=limit_dates(sariat, days=NDAYS_LINES).index.get_level_values("Datum").min())
     cov.set_date_opts(ax)
     ax.set_ylabel(
         ("Krankenhaus-Aufnahmen (kumulativ)" if cum else "Neuaufnahmen / Woche")
@@ -431,17 +424,17 @@ def _plt_estimated_lines(
 def _calc_n_prelim(esti: EstiInfo) -> int:
     """Number of newest weeks that are expected to still change considerably."""
 
-    def last_unreliable_age(change: pd.Series[float]) -> float:
-        return float(change[(change >= 1.05) | ~np.isfinite(change)].index.get_level_values("i_age").max())
+    def n_unreliable(change: pd.Series[float]) -> float:
+        return float(change[(change >= 1.05) | ~np.isfinite(change)].index.get_level_values("i_age").max()) + 1
 
     compl = esti.change_compl["median"]
-    maxprelim = 10.0 if compl.empty else last_unreliable_age(compl)
-    prelim = last_unreliable_age(compl.combine_first(esti.change_agg_cum["median"]))
+    maxprelim = 10.0 if compl.empty else n_unreliable(compl)
+    prelim = n_unreliable(compl.combine_first(esti.change_agg_cum))
     if not np.isfinite(maxprelim):
         maxprelim = 10
     if not np.isfinite(prelim):
         prelim = 7
-    if prelim < 2:
+    if prelim < 3:
         prelim = maxprelim
     return int(prelim)
 
@@ -464,36 +457,35 @@ def _plt_estimated_line(
     ] = 1
     prelim = _calc_n_prelim(esti)
     # print(cname, f"{prelim=}")
-    estiy = (last * change_compl["median"]).combine_first(last.iloc[prelim - 1 :])
+    estiy = (last * change_compl["median"]).reindex(last.index).combine_first(last.iloc[prelim:]).sort_index()
+    # Uses the less reliable factors only where there are no others
+    with_fallback = estiy.combine_first(_apply_factors(last, esti.change_agg_cum, esti))
     if cum:
-        estiy = estiy[::-1].cumsum()[::-1]
+        estiy, with_fallback = (ys[::-1].cumsum(skipna=False)[::-1] for ys in (estiy, with_fallback))
     ymax = 0.0
     if np.isfinite(estiy.max()):
         ymax = estiy.max()
-    lines = ax.plot(xs[prelim - 1 :], estiy.iloc[prelim - 1 :], label=label, marker="o", color=color)
+    lines = ax.plot(xs[prelim:], estiy.iloc[prelim:], label=label, marker="o", color=color)
     cl = lines[0].get_color()
-    ax.plot(xs[:prelim], estiy.iloc[:prelim], ls="--", color=cl, marker=".")
+    # Includes the newest reliable week, to connect the lines
+    ax.plot(xs[: prelim + 1], estiy.iloc[: prelim + 1], ls="--", color=cl, marker=".")
     newest = last.iloc[: esti.esti_len]
     if show_range:
         ax.fill_between(
-            xs[: esti.esti_len], newest * change_compl["min"], newest * change_compl["max"], alpha=0.2, color=cl
+            xs[: esti.esti_len], newest * change_compl["low"], newest * change_compl["high"], alpha=0.2, color=cl
         )
     unesti = estiy[~np.isfinite(estiy)]
     if len(unesti) > 0:
         unesti_len = int(unesti.index.get_level_values("i_age").max()) + 1
         # print(cname, f"{len(unesti)=} {unesti_len=}")
-        change_cum = esti.change_agg_cum["median"]
-        unestiy = last.iloc[: unesti_len + 1].mul(change_cum[np.isfinite(change_cum)], fill_value=1)
-        if cum:
-            unestiy = estiy.iloc[unesti_len] + unestiy[::-1].cumsum()[::-1]
-
+        unestiy = with_fallback.iloc[: unesti_len + 1]
         ymax = max(ymax, unestiy.max())
         ax.plot(xs[: unesti_len + 1], unestiy, lw=1, ls=":", mew=0, color=cl)
         if show_range:
             ax.fill_between(
                 xs[: esti.esti_len],
-                newest * esti.change_agg_inner_cum["min"],
-                newest * esti.change_agg_inner_cum["max"],
+                newest * esti.change_agg_inner_cum["low"],
+                newest * esti.change_agg_inner_cum["high"],
                 alpha=0.1,
                 color=cl,
                 ls=":",

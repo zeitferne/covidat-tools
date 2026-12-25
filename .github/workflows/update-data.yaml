@@ -86,11 +86,16 @@ jobs:
                'data/covid/abwassermonitoring/natmon_01_latest.json' \
                'data/sozialversicherung-monatsberichte/Mb_*' \
                'data/statat-weekly-deaths/*_latest.*' \
-               'data/sari/*_latest.*' \
-               'data/covid/abwassermonitoring/wien/wienww_cov_latest.csv'
+               'data/sari/*_latest.*'
           then
             echo "updated=1" >> "$GITHUB_OUTPUT"
           fi
+      - name: Install uv
+        if: steps.prepareupdate.outputs.updated
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.x"
+          enable-cache: false
       - name: Re-generate pages
         if: steps.prepareupdate.outputs.updated
         env:
@@ -101,7 +106,6 @@ jobs:
 
           export TOOLS_DATE=`git log -1 --format="%aD"`
 
-          pip install 'uv~=0.13.0'
           uv sync --locked --no-dev
           source .venv/bin/activate
           collectshortage

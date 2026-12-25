@@ -16,6 +16,8 @@ Tooling (Python scripts) and Jupyter/IPython notebooks for use with
 
 This project uses [uv](https://docs.astral.sh/uv/) for packaging & dependency
 management. `uv sync` installs everything into `.venv`.
+Python 3.14 has to be installed already, uv does not download it automatically. If you
+do not have it, run `uv python install` first.
 
 Refer to the daily update
 [GitHub action workflow definition](.github/workflows/update-data.yaml)

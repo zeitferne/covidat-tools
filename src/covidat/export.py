@@ -34,8 +34,7 @@ def main() -> None:
     pdir_pat = re.compile(ppat.encode("utf-8"), re.IGNORECASE)
 
     output_dir = Path("gh-pages/export")
-    if args.notebook is None and output_dir.exists():
-        rmtree(output_dir)
+    # Do not clear the directory: it has published pages whose notebooks were removed
     output_dir.mkdir(exist_ok=True)
 
     nbfiles = (args.notebook,) if args.notebook else Path(".").glob("*.ipynb")

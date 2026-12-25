@@ -1,12 +1,12 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from statistics import NormalDist
 from typing import cast
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+import scipy.stats
 
 from .util import DATAROOT, fdate_from_fname
 from .workdays import count_workdays
@@ -75,20 +75,6 @@ def count_workdays_before_report(fdates: pd.DatetimeIndex, newest_weeks: pd.Date
     return count_workdays(newest_weeks + timedelta(7), fdates.tz_convert("Europe/Vienna").tz_localize(None))
 
 
-def _t_quantile(p: float, df: pd.Series[int]) -> pd.Series[float]:
-    """Approximate the quantile of Student's t distribution, for p = 0.95 it is 1% too low with df = 2, else better.
-
-    See Abramowitz & Stegun, Handbook of Mathematical Functions, 26.7.5. This avoids depending on SciPy.
-    """
-    z = NormalDist().inv_cdf(p)
-    return (
-        z
-        + (z**3 + z) / (4 * df)
-        + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
-        + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * df**3)
-    )
-
-
 def _summarize_factors(sariat: pd.DataFrame, col: str) -> pd.DataFrame:
     """Get the median by age, and the 90% prediction interval if factors have a log-normal distribution.
 
@@ -98,7 +84,7 @@ def _summarize_factors(sariat: pd.DataFrame, col: str) -> pd.DataFrame:
     count = factors.count().loc[lambda n: n >= _MIN_REPORTS_FOR_FACTORS].sort_index()
     logs = np.log(sariat[col]).groupby("i_age")
     center = logs.mean()[count.index]
-    margin = _t_quantile(0.95, count - 1) * logs.std()[count.index] * np.sqrt(1 + 1 / count)
+    margin = scipy.stats.t.ppf(0.95, count - 1) * logs.std()[count.index] * np.sqrt(1 + 1 / count)
     return pd.DataFrame(
         {
             "low": np.exp(center - margin),

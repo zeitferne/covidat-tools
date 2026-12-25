@@ -25,6 +25,7 @@ dependencies = [
   "lxml",
   "openpyxl",
   "xlrd",
+  "scipy",
 ]
 
 [project.scripts]
@@ -43,6 +44,7 @@ dev = [
   "pandas-stubs<3",
   "pytest>=9.2.0",
   "ruff>=0.17.7",
+  "scipy-stubs>=1.18.1.1",
   "types-seaborn>=0.13.2.20261217",
 ]
 notebooks = [

@@ -13,7 +13,7 @@ import pytest
 from matplotlib.axes import Axes
 
 from covidat import sari, sari_plots
-from covidat.covdata import EstiInfo, _t_quantile, calc_esti, count_workdays_before_report
+from covidat.covdata import EstiInfo, calc_esti, count_workdays_before_report
 from covidat.workdays import AustrianHolidays
 
 N_WEEKS = 40
@@ -143,11 +143,6 @@ def test_range_is_wider_with_few_reports() -> None:
     # 4, 6 and 28 comparable reports
     assert width(14) > 1.2 * width(17)
     assert width(17) > 1.2 * width(N_WEEKS)
-
-
-@pytest.mark.parametrize(("df", "expected"), [(2, 2.920), (3, 2.353), (7, 1.895), (30, 1.697)])
-def test_t_quantile(df: int, expected: float) -> None:
-    assert _t_quantile(0.95, pd.Series([df])).tolist() == pytest.approx([expected], rel=0.015)
 
 
 def test_single_unusual_report_has_limited_influence_on_range() -> None:

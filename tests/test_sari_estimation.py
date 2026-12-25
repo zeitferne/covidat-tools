@@ -13,14 +13,14 @@ import pytest
 from matplotlib.axes import Axes
 
 from covidat import sari, sari_plots
-from covidat.covdata import EstiInfo, calc_esti, count_workdays_before_report
+from covidat.covdata import EstiInfo, _t_quantile, calc_esti, count_workdays_before_report
 from covidat.workdays import AustrianHolidays
 
 N_WEEKS = 40
 FIRST_WEEK = pd.Timestamp("2026-01-05")  # The reports include the start and end of daylight saving time
 REPORT_DELAY = timedelta(days=8, hours=7)  # From Monday of the newest week to the report on Tuesday
 MAX_ESTI_AGE = 10
-RANGE = ["q05", "median", "q95"]
+RANGE = ["low", "median", "high"]
 
 # Share of the final value that is known by age in weeks. Complete afterwards.
 COMPLETENESS = [0.4, 0.7, 0.8, 0.9]
@@ -97,14 +97,14 @@ def test_recovers_true_factors(extra_days: int) -> None:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
     for stat in ("min", "median", "max"):
         assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in ("median", "q95"):
+    for stat in ("median", "high"):
         assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_short_reports_do_not_change_fallback_range() -> None:
     esti = calc_esti(make_reports(FINALS))
 
-    assert esti.change_agg_inner_cum["q05"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.change_agg_inner_cum["low"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_estimates_final_values() -> None:
@@ -114,25 +114,50 @@ def test_estimates_final_values() -> None:
     assert estimate.tolist() == pytest.approx(FINALS[estimate.index].tolist())
 
 
+def vary_completeness(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+    """Vary what is known in the first report of a week: 30%, 40% or 50%."""
+    is_first = fdate.tz_localize(None) - week < timedelta(14)
+    return value + (WEEKS.get_loc(week) % 3 - 1) * 10 if is_first else value
+
+
 def test_range_and_median_of_varying_completeness() -> None:
-    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
-        """Vary what is known in the first report of a week: 30%, 40% or 50%."""
-        is_first = fdate.tz_localize(None) - week < timedelta(14)
-        return value + (WEEKS.get_loc(week) % 3 - 1) * 10 if is_first else value
+    esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=vary_completeness))
 
-    esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=adjust))
-
-    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([100 / 50, 100 / 40, 100 / 30])
+    # Without the reports after Easter Monday and Whit Monday
+    known = [
+        30 + i % 3 * 10 for i, week in enumerate(WEEKS[:-MAX_ESTI_AGE]) if week + timedelta(8) not in AFTER_HOLIDAY
+    ]
+    assert len(known) == esti.change_compl.loc[0, "count"] == 28
+    logs = np.log(100 / np.array(known))
+    margin = 1.7033 * logs.std(ddof=1) * np.sqrt(1 + 1 / 28)  # t distribution with 27 degrees of freedom
+    expected = [np.exp(logs.mean() - margin), 100 / 40, np.exp(logs.mean() + margin)]
+    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx(expected, rel=1e-4)
     assert esti.change_compl.loc[1, RANGE].tolist() == pytest.approx([100 / 70] * 3)
 
 
-def test_single_unusual_report_does_not_change_range() -> None:
+def test_range_is_wider_with_few_reports() -> None:
+    def width(n_weeks: int) -> float:
+        factors = calc_esti(make_reports(pd.Series(100, index=WEEKS[:n_weeks]), adjust=vary_completeness)).change_compl
+        return float(np.log(factors.loc[0, "high"] / factors.loc[0, "low"]))
+
+    # 4, 6 and 28 comparable reports
+    assert width(14) > 1.2 * width(17)
+    assert width(17) > 1.2 * width(N_WEEKS)
+
+
+@pytest.mark.parametrize(("df", "expected"), [(2, 2.920), (3, 2.353), (7, 1.895), (30, 1.697)])
+def test_t_quantile(df: int, expected: float) -> None:
+    assert _t_quantile(0.95, pd.Series([df])).tolist() == pytest.approx([expected], rel=0.015)
+
+
+def test_single_unusual_report_has_limited_influence_on_range() -> None:
     def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
-        return value // 4 if week == WEEKS[10] and fdate.tz_localize(None) - week < timedelta(14) else value
+        return value // 2 if week == WEEKS[10] and fdate.tz_localize(None) - week < timedelta(14) else value
 
     esti = calc_esti(make_reports(FINALS, adjust=adjust))
 
-    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([TRUE_FACTORS[0]] * 3)
+    assert esti.change_compl.loc[0, "median"] == pytest.approx(TRUE_FACTORS[0])
+    assert esti.change_compl.loc[0, "high"] < 1.3 * TRUE_FACTORS[0]  # The unusual one is twice as high
 
 
 def know_less_after_holiday(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:

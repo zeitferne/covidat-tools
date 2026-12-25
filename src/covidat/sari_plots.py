@@ -22,7 +22,7 @@ DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträge
 NDAYS_YEAR = 380
 NDAYS_LINES = 500
 
-_RANGE_LABEL = "5. bis 95. Perzentil früherer Korrekturen"
+_RANGE_LABEL = "90-%-Prognoseintervall"
 
 
 def _diagnosis_label(diagnosis: str) -> str:
@@ -117,8 +117,8 @@ def _plt_admissions_grid(
             # display(pltcol, _bl, last, esti.change_agg_inner_cum)
             ax.fill_between(
                 last.index.get_level_values("Datum"),
-                last * esti.change_compl["q05"],
-                last * esti.change_compl["q95"],
+                last * esti.change_compl["low"],
+                last * esti.change_compl["high"],
                 color="C0",
                 alpha=0.15,
             )
@@ -148,8 +148,8 @@ def _plt_sum_estimate(
 
     ax.fill_between(
         last.index.get_level_values("Datum"),
-        (last * esti.change_compl["q05"]).reset_index("i_age", drop=True),
-        (last * esti.change_compl["q95"]).reset_index("i_age", drop=True),
+        (last * esti.change_compl["low"]).reset_index("i_age", drop=True),
+        (last * esti.change_compl["high"]).reset_index("i_age", drop=True),
         color="C1",
         alpha=0.15,
         label=_RANGE_LABEL,
@@ -204,7 +204,7 @@ def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
     ax.set_xlabel("Datenalter (Wochen bzw. Aktualisierungszyklen)")
     cc = esti.change_compl.head(10)
     i_age = cc.index.get_level_values("i_age")
-    ax.fill_between(i_age, cc["q05"], cc["q95"], alpha=0.3, color="C1", label=_RANGE_LABEL)
+    ax.fill_between(i_age, cc["low"], cc["high"], alpha=0.3, color="C1", label=_RANGE_LABEL)
     ax.plot(i_age, cc["median"], marker="o", label="Median")
     ax.legend()
     ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator("auto", integer=True))
@@ -499,7 +499,7 @@ def _plt_estimated_line(
     newest = last.iloc[: esti.esti_len]
     if show_range:
         ax.fill_between(
-            xs[: esti.esti_len], newest * change_compl["q05"], newest * change_compl["q95"], alpha=0.2, color=cl
+            xs[: esti.esti_len], newest * change_compl["low"], newest * change_compl["high"], alpha=0.2, color=cl
         )
     unesti = estiy[~np.isfinite(estiy)]
     if len(unesti) > 0:
@@ -511,8 +511,8 @@ def _plt_estimated_line(
         if show_range:
             ax.fill_between(
                 xs[: esti.esti_len],
-                newest * esti.change_agg_inner_cum["q05"],
-                newest * esti.change_agg_inner_cum["q95"],
+                newest * esti.change_agg_inner_cum["low"],
+                newest * esti.change_agg_inner_cum["high"],
                 alpha=0.1,
                 color=cl,
                 ls=":",

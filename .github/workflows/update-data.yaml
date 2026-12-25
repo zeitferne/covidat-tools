@@ -82,8 +82,6 @@ jobs:
           # For :^ (aka :! aka :(exclude)) see https://git-scm.com/docs/gitglossary#Documentation/gitglossary.txt-aiddefpathspecapathspec
 
           if [[ "$FORCE_UPDATE" = true ]] || ! git diff --quiet "$LAST_REV" -- \
-               'data/covid/abwassermonitoring/blverlauf_latest.json' \
-               'data/covid/abwassermonitoring/natmon_01_latest.json' \
                'data/sozialversicherung-monatsberichte/Mb_*' \
                'data/statat-weekly-deaths/*_latest.*' \
                'data/sari/*_latest.*'
@@ -109,7 +107,6 @@ jobs:
           uv sync --locked --no-dev
           source .venv/bin/activate
           collectshortage
-          collecthydro
           collectsvat
 
 

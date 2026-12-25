@@ -1,7 +1,6 @@
 # TODO
 
-Known issues that are not fixed yet. Issues in legacy code are in
-[legacy-todo.md](legacy-todo.md).
+Known issues that are not fixed yet.
 
 - [ ] **Failed downloads go unnoticed:** `dldata` only logs them, so the update workflow
       still succeeds. The Vienna wastewater URLs returned 404 until they were replaced in

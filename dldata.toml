@@ -1,7 +1,3 @@
-[presets.abwasser]
-dir = "covid/abwassermonitoring"
-default_file_extension = ".json"
-
 [presets.wienabwasser]
 dir = "covid/abwassermonitoring/wien"
 default_file_extension = ".csv"
@@ -32,87 +28,12 @@ default_file_extension = ".csv"
   default_file_extension = ".json"
 
   [[dlsets]]
-  enable = false
-  preset = "wienabwasser"
-  urls = ["https://go.gv.at/l9ogdabwassermonitoring"]
-  use_disposition_fname = false
-
-
-  [[dlsets]]
-  enable = false
-  urls = ["https://covid19-dashboard.ages.at/data/data.zip"]
-  archive_headers = true
-  extract_date = "ages_versiondate"
-  dir = ""
-  sortdir_fmt = "%Y%m%d"
-  fname_format = "ages-dashboard-{}"
-
-  [[dlsets]]
-  enable = false
-  preset = "abwasser"
-  urls = [
-    "https://abwassermonitoring.at/cbe1/natmon_01",
-    "https://abwassermonitoring.at/cbe1/natmon_02",
-    "https://abwassermonitoring.at/cbe1/dl_natmon_01.csv",
-    "https://abwassermonitoring.at/cbe1/dl_natmon_variants.csv",
-  ]
-  sortdir_fmt = "%Y"
-
-  [[dlsets]]
-  enable = false
-  preset = "abwasser"
-  urls = [
-    "https://abwassermonitoring.at/cbe1/blverlauf", # TODO: redundant, aber collecthydro unterstützt das csv noch nicht.
-    "https://abwassermonitoring.at/cbe1/dl_blverlauf.csv",
-  ]
-  sortdir_fmt = "%Y/blverlauf"
-
-  [[dlsets]]
-  enable = false
-  urls = [
-    "https://www.ages.at/fileadmin/Corona/Reinfektionen/Reinfektionen.csv",    # Kein Update mehr (kommentarlos)
-    "https://www.ages.at/fileadmin/Corona/Epidemiologische-Parameter/R_eff.csv", # Kein Update mehr zu erwarten
-    #"https://wissenaktuell.ages.at/fileadmin/AGES2015/Wissen-Aktuell/COVID19/R_eff.csv", # URL geändert, s.u.
-    #"https://www.ages.at/fileadmin/AGES2015/Themen/Krankheitserreger_Dateien/Coronavirus/Inzidenz_Impfstatus/Inzidenz_Impfstatus_60plus.csv",
-    #"https://www.ages.at/fileadmin/AGES2015/Themen/Krankheitserreger_Dateien/Coronavirus/Inzidenz_Impfstatus/Inzidenz_Impfstatus_Erkrankte_60__Jahre.csv",
-  ]
-  dir = "covid/ages-ems-extra"
-
-  [[dlsets]]
   urls = [
     #"https://www.ages.at/fileadmin/Corona/Wochenbericht/Varianten_Verteilung.csv",
     #"https://www.ages.at/fileadmin/Corona/Wochenbericht/Varianten_gesamt_KW.csv",
     "https://www.ages.at/mensch/krankheit/krankheitserreger-von-a-bis-z/coronavirus",
   ]
   dir = "covid/ages-varianten"
-
-  [[dlsets]] # AGES variant CSV does not keep link URL
-  enable = false
-  tags = ["ages-variant-new"]
-  source.kind = "scan_unique_links_re"
-  source.urls = [
-    "https://www.ages.at/mensch/krankheit/krankheitserreger-von-a-bis-z/coronavirus"
-  ]
-  source.regex = '"([^"]*Varianten_20\d\d[^"]*\.csv)"'
-  dir = "covid/ages-varianten"
-
-  [[dlsets]]
-  enable = false
-  urls = [
-    "https://www.ages.at/fileadmin/Corona/Wochenbericht/timeline-testungen-bundeslaender.csv",
-    "https://www.ages.at/fileadmin/Corona/Wochenbericht/timeline-testungen-apotheken-betriebe.csv",
-  ]
-  dir = "covid/morgenmeldung"
-  archive = false
-
-
-  [[dlsets]]
-  enable = false
-  urls = [
-    "https://viro.meduniwien.ac.at/fileadmin/content/OE/virologie/dokumente/SARS-CoV-2/sars_bundesland_2020.jpg",
-    "https://viro.meduniwien.ac.at/fileadmin/content/OE/virologie/dokumente/SARS-CoV-2/sars_woche_2020.jpg"
-  ]
-  dir = "covid/meduniwien"
 
   [[dlsets]]
   urls = ["https://raw.githubusercontent.com/cov-lineages/pango-designation/master/pango_designation/alias_key.json"]
@@ -134,14 +55,6 @@ default_file_extension = ".csv"
   urls = [
     "https://www.basg.gv.at/fileadmin/uploadVERE/VertriebseinschraenkungenASP.xml",
   ]
-  dir = "basg-medicineshortage"
-
-  [[dlsets]]
-  enable = false
-  urls = [
-    "https://medicineshortage.basg.gv.at/vertriebseinschraenkungen/faces/adf.task-flow?_id=main-btf&_document=WEB-INF/main-btf.xml",
-  ]
-  extract_date = "medshort_updatedate"
   dir = "basg-medicineshortage"
 
   [[dlsets]]

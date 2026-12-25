@@ -3,13 +3,15 @@
 > Fix-fertige Auswertungen stehen zur Verfügung:
 >
 > * 📊 [monitoring](https://zeitferne.github.io/covidat-tools/export/monitoring.html):
->   SARS-CoV-2-Abwassermonitoring, Krankenstände, Sterbefälle, Medikamentenmangel.
+>   Medikamentenmangel, SARI-Krankenhausaufnahmen, Krankenstände, Sterbefälle, Influenza.
 >   Wird i.d.R. [täglich aktualisiert](.github/workflows/update-data.yaml) (ca. 6 Uhr morgens).
 > * [covidat-old](https://zeitferne.github.io/covidat-tools/export/covidat-old.html):
->   Auswertungen zu COVID-19 aus den eingestellten EMS-Daten. Keine weiteren Aktualisierungen zu erwarten.
+>   Auswertungen zu COVID-19 aus den eingestellten EMS-Daten. Wird nicht mehr aktualisiert
+>   ([letzte Version des Notebooks](https://github.com/zeitferne/covidat-tools/blob/28494091bda8448d634d9245caea18160b1f2612/notebooks/covidat-old.ipynb)).
 > * [Sterbetafeln](https://zeitferne.github.io/covidat-tools/export/Sterbetafeln.html):
 >   Darstellungen von Lebenserwartungen & Veränderungen im Zeitverlauf.
->   Nur jährliche Aktualisierung der zugrundeliegenden Daten.
+>   Wird nicht mehr aktualisiert
+>   ([letzte Version des Notebooks](https://github.com/zeitferne/covidat-tools/blob/28494091bda8448d634d9245caea18160b1f2612/notebooks/Sterbetafeln.ipynb)).
 
 Tooling (Python scripts) and Jupyter/IPython notebooks for use with
 [covidat-data](https://github.com/zeitferne/covidat-data).
@@ -44,7 +46,6 @@ need first:
 
 ```bash
 uv run collectshortage
-uv run collecthydro
 uv run collectsvat
 ```
 
@@ -63,8 +64,6 @@ can also be useful if you plan to use R, Excel, etc. to analyze the data:
 
   This script is built to run without any library dependencies, for speedier
   execution of the "no-op" path in GitHub actions.
-* [**collecthydro:**](src/covidat/collecthydro.py) Assembles collected abwassermonitoring data files into one
-  csv file per data type (blverlauf, natmon_01)
 * [**collectshortage:**](src/covidat/collectshortage.py) Summarizes collected basg-medicineshortage data into a
   single csv (count of limited products per day, usage (human/animal), and type
   of limitation)
@@ -77,5 +76,10 @@ These scripts read these environment variables (via [`util.py`](src/covidat/util
   Directory should already exist (may be empty).
 
 
-Of (mostly historical) interest is also [`cmpdead.py`](src/covidat/cmpdead.py) which was
-used to generate & post the tweets of <https://twitter.com/covidatTicker>.
+Of historical interest is also
+[`cmpdead.py`](https://github.com/zeitferne/covidat-tools/blob/28494091bda8448d634d9245caea18160b1f2612/src/covidat/cmpdead.py)
+which was used to generate & post the tweets of <https://twitter.com/covidatTicker>. It was
+removed in a cleanup in December 2026, together with other code that is not used anymore, e.g.
+for wastewater monitoring, EuroMOMO z-scores and downloads that do not exist anymore. See the
+[last commit before the cleanup](https://github.com/zeitferne/covidat-tools/tree/54e49a6fbda1d09c1fed83326e435fde2aa26b1a)
+for all of it.

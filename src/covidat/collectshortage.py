@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 
 import csv
-import html
 import itertools
 import logging
-import re
 import sys
 import traceback
 import warnings
@@ -19,41 +17,6 @@ import pandas as pd
 from . import util
 
 logger = logging.getLogger(__name__)
-
-HWS_RE = re.compile(r"[ \t\u00A0]+")
-RESCOUNT_RE = re.compile(r"\b(\d+) Ergebnis(?:se)? gefunden\b")
-
-
-def match_number(pat: re.Pattern[str], text: str) -> int:
-    match = pat.search(text)
-    if not match:
-        raise KeyError(f"Could not find a match for: {pat.pattern}")
-    return int(match.group(1).replace(".", ""))
-
-
-def collectshortage(dirname: util.Openable, outname: util.Openable) -> None:
-    with open(outname, "w", encoding="utf-8", newline="\n") as outfile:
-        writer = csv.DictWriter(
-            outfile,
-            ("Datum", "NLimitedMeds"),
-            delimiter=";",
-        )
-        writer.writeheader()
-        for fname in sorted(Path(dirname).glob("adf_*_*.task-flow")):
-            with open(fname, encoding="utf-8") as f:
-                fdata = HWS_RE.sub(" ", html.unescape(f.read()))
-            fdate = (
-                datetime.strptime(fname.stem.split("_", 1)[1], "%Y%m%d_%H%M%S").replace(tzinfo=UTC).date().isoformat()
-            )
-            try:
-                writer.writerow(
-                    {
-                        "Datum": fdate,
-                        "NLimitedMeds": match_number(RESCOUNT_RE, fdata),
-                    }
-                )
-            except KeyError as e:
-                raise ValueError(f"Error in {fname}: {e}") from e
 
 
 def norm_name(name: pd.Series[str]) -> pd.Series[str]:
@@ -216,15 +179,6 @@ def processfile(dts: set[date], fname: Path, azr: pd.DataFrame, writer: csv.Dict
         source_format = "xml"
         data = load_veasp_xml(fname, azr, only_statagg=True)
 
-    if False:  # Group by name
-        dkey = norm_name(data["Name"])
-        try:
-            data = data.groupby([dkey, data["Verwendung"]]).agg({"Status": agg_status})
-        except StopIteration:
-            raise ValueError(f"{fname}: Bad status: {data['Status'].unique()}") from None
-        # print(fname)
-        # print("\n".join(sorted(dkey.unique())))
-        # input("...")
     for usage, data_u in data.groupby("Verwendung"):
         for avail, data_uv in data_u.groupby("Status"):
             # if avail == 'verfügbar':
@@ -276,7 +230,6 @@ def main() -> None:
     collectdir.mkdir(parents=True, exist_ok=True)
     datadir = util.DATAROOT / "basg-medicineshortage"
 
-    collectshortage(datadir, collectdir / "medshort.csv")
     collectshortage_ex(datadir, collectdir / "medshort_ex.csv")
 
 

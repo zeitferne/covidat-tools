@@ -22,18 +22,14 @@ classifiers = [
 dependencies = [
   "pandas<3",
   "numpy",
-  "dateparser",
   "lxml",
-  "beautifulsoup4",
   "openpyxl",
   "xlrd",
-  "odfpy"
 ]
 
 [project.scripts]
 dldata = "covidat.dldata:main"
 collectshortage = "covidat.collectshortage:main"
-collecthydro = "covidat.collecthydro:main"
 collectsvat = "covidat.collectsvat:main"
 
 [project.urls]
@@ -46,14 +42,12 @@ dev = [
   "mypy>=2.4.1",
   "pandas-stubs<3",
   "ruff>=0.17.7",
-  "types-dateparser",
   "types-seaborn>=0.13.2.20261217",
 ]
 notebooks = [
   "colorcet",
   "matplotlib",
   "seaborn",
-  "scipy",
   "jupyterlab",
   "nbconvert",
 ]
@@ -68,7 +62,7 @@ python-downloads = "manual"
 
 [tool.mypy]
 # These have no annotations and no stubs, but calling them is fine
-untyped_calls_exclude = ["IPython", "matplotlib.dates"]
+untyped_calls_exclude = ["matplotlib.dates"]
 
 [tool.ruff]
 target-version = "py314"

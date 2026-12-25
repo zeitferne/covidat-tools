@@ -9,8 +9,8 @@ issues, but log them in [legacy-todo.md](legacy-todo.md) instead.
 
 - `uv run ruff check` and `uv run ruff format`, both include the notebooks.
   Everything is ruff-clean, keep it that way.
-- `uv run mypy --strict src` reports no errors, keep it that way. `cov.py` and
-  `cmpdead.py` are excluded through `# mypy: ignore-errors`.
+- `uv run mypy --strict src` reports no errors, keep it that way. The legacy
+  `cmpdead.py` is excluded through `# mypy: ignore-errors`.
 - There are no automated tests. For refactorings, compare the output before and
   after the change.
 

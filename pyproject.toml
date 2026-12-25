@@ -47,6 +47,7 @@ dev = [
   "pandas-stubs<3",
   "ruff>=0.17.7",
   "types-dateparser",
+  "types-seaborn>=0.13.2.20261217",
 ]
 notebooks = [
   "colorcet",
@@ -62,6 +63,10 @@ notebooks = [
 # package) to have been noticed. For an urgent fix, use exclude-newer-package.
 exclude-newer = "8 days"
 default-groups = ["dev", "notebooks"]
+
+[tool.mypy]
+# These have no annotations and no stubs, but calling them is fine
+untyped_calls_exclude = ["IPython", "matplotlib.dates"]
 
 [tool.ruff]
 target-version = "py314"

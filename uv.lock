@@ -382,6 +382,7 @@ dev = [
     { name = "pandas-stubs" },
     { name = "ruff" },
     { name = "types-dateparser" },
+    { name = "types-seaborn" },
 ]
 notebooks = [
     { name = "colorcet" },
@@ -410,6 +411,7 @@ dev = [
     { name = "pandas-stubs", specifier = "<3" },
     { name = "ruff", specifier = ">=0.17.7" },
     { name = "types-dateparser" },
+    { name = "types-seaborn", specifier = ">=0.13.2.20261217" },
 ]
 notebooks = [
     { name = "colorcet" },
@@ -2043,6 +2045,20 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c1/34/8df1ade9142c8449c6d20235f4f9efbd5561eba4cdb2aa09ef650cd9c0c4/types_pytz-2026.6.0.20261216.tar.gz", hash = "sha256:9e5866a8f5b4e0a4dca034368a5098c99c1aaaa68bc3e910929d9a06463b73ca", size = 11227, upload-time = "2026-12-16T12:57:21.567Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b0/1f/370c2b8d35f7a27b6738e20c06c19c545bb761ba19905d284b097a8520d8/types_pytz-2026.6.0.20261216-py3-none-any.whl", hash = "sha256:a5f0f267dd163e85a44cf66356a72e991242f4b4a1cad981431d185fb7eb6e14", size = 10160, upload-time = "2026-12-16T12:57:20.879Z" },
+]
+
+[[package]]
+name = "types-seaborn"
+version = "0.13.2.20261217"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pandas-stubs" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/2c/2672d90cff137f14d02f76fa8467748aae7bc5545ab0a4d8d08ac9aff845/types_seaborn-0.13.2.20261217.tar.gz", hash = "sha256:11c82cb330e92c82430d3d7404867669551a6d742a0023d300f786f0510dbdcc", size = 30519, upload-time = "2026-12-17T07:53:19.352Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c6/10/049aa5da20692f7cd722dbe1a51470f0ccfca0acb5e61a50ced0978b566b/types_seaborn-0.13.2.20261217-py3-none-any.whl", hash = "sha256:c3567517cc2b63aca530465a487b94294f64f982c4ecf4b8a46439dd39fd3ea5", size = 41213, upload-time = "2026-12-17T07:53:18.485Z" },
 ]
 
 [[package]]

@@ -1,15 +1,15 @@
 # ruff: noqa: PLR2004
-# mypy: ignore-errors
 import locale
 import logging
 import threading
 import typing
 from collections import Counter
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,11 @@ import pandas as pd
 import seaborn as sns
 from cycler import cycler
 from IPython.display import display
+from matplotlib.axes import Axes
+from matplotlib.collections import PathCollection
+from matplotlib.figure import Figure, SubFigure
+from matplotlib.typing import ColorType
+from numpy.typing import NDArray
 
 from .covdata import AGES_DATE_FMT, AGES_TIME_FMT, SHORTNAME_BY_BUNDESLAND, add_date, norm_df
 from .util import COLLECTROOT, DATAROOT
@@ -75,27 +80,28 @@ MARKER_SEQ = (
 # with plt.rc_context({'axes.prop_cycle': cycler(color=sns.color_palette("rainbow", n_colors=10))}):
 
 
-def with_palette(palette, n_colors=10):
+def with_palette(palette: str | Sequence[ColorType], n_colors: int = 10) -> AbstractContextManager[None]:
     return plt.rc_context({"axes.prop_cycle": cycler(color=sns.color_palette(palette, n_colors=n_colors))})
 
 
-def with_age_palette():
+def with_age_palette() -> AbstractContextManager[None]:
     return with_palette("Paired", n_colors=10)
 
 
 def labelend2(
-    ax,
-    mms,
-    ycol,
-    cats="Bundesland",
-    x="Datum",
-    shorten=lambda c: SHORTNAME_BY_BUNDESLAND[c],
-    colorize=None,
-    ends=(False, True),
-    border_only=False,
-    **kwargs,
-):
-    annotargs = {"va": "center"} | kwargs
+    ax: Axes,
+    mms: pd.DataFrame,
+    ycol: str,
+    cats: str = "Bundesland",
+    x: str = "Datum",
+    shorten: Callable[[str], str] = lambda c: SHORTNAME_BY_BUNDESLAND[c],
+    colorize: Sequence[ColorType] | None = None,
+    ends: tuple[bool, bool] = (False, True),
+    *,
+    border_only: bool = False,
+    **kwargs: Any,
+) -> None:
+    annotargs: dict[str, Any] = {"va": "center"} | kwargs
     for i, bl in enumerate(mms[cats].unique()):
         # print(bl)
         ys = mms[mms[cats] == bl][ycol]
@@ -126,7 +132,13 @@ def labelend2(
                 )
 
 
-def sortedlabels(ax, mms0, by, cat="Bundesland", fmtval=None):
+def sortedlabels(
+    ax: Axes,
+    mms0: pd.DataFrame,
+    by: str,
+    cat: str = "Bundesland",
+    fmtval: Callable[[Any], str] | None = None,
+) -> Iterator[tuple[Any, ...]]:
     hls = list(zip(*ax.get_legend_handles_labels(), strict=True))
     label_order = (
         mms0.loc[~pd.isna(mms0[by])]
@@ -145,19 +157,19 @@ def sortedlabels(ax, mms0, by, cat="Bundesland", fmtval=None):
     return zip(*hls, strict=True)
 
 
-def sum_rows(df, cname, csval, agg="sum"):
+def sum_rows(df: pd.DataFrame, cname: str, csval: str | int, agg: str | dict[str, str] = "sum") -> pd.DataFrame:
     dfsum = df.groupby(level=[n for n in df.index.names if n != cname], sort=False).agg(agg)
     dfsum[cname] = csval
     dfsum.set_index(cname, append=True, inplace=True, verify_integrity=True)
-    return dfsum.reorder_levels(df.index.names)
+    return dfsum.reorder_levels(typing.cast(list[str], df.index.names))
 
 
-def add_sum_rows(df, cname, csval, agg="sum"):
+def add_sum_rows(df: pd.DataFrame, cname: str, csval: str | int, agg: str | dict[str, str] = "sum") -> pd.DataFrame:
     return pd.concat([df, sum_rows(df, cname, csval, agg)])
 
 
 @contextmanager
-def setlocale(name):
+def setlocale(name: str) -> Generator[str]:
     with LOCALE_LOCK:
         saved = locale.setlocale(locale.LC_ALL)
         try:
@@ -172,8 +184,19 @@ DATE_FMT = "%Y%m%d"
 
 
 def plt_mdiff1(
-    ax, fs_oo, ages_old_oo, vcol, *, ndays, logview, rwidth, sharey, color=None, weekly=False, multiday=None
-):
+    ax: Axes,
+    fs_oo: pd.DataFrame,
+    ages_old_oo: pd.DataFrame,
+    vcol: str,
+    *,
+    ndays: int | None,
+    logview: bool,
+    rwidth: int,
+    sharey: bool,
+    color: ColorType | None = None,
+    weekly: bool = False,
+    multiday: bool | None = None,
+) -> None:
     newseries = fs_oo[vcol].rolling(rwidth).sum()
     if rwidth == 1 and not weekly:
         avgseries = fs_oo[vcol].rolling(7).mean()
@@ -183,7 +206,7 @@ def plt_mdiff1(
         ndays = len(newseries)
     oldseries = (fs_oo[vcol] * 0).add(ages_old_oo[vcol], fill_value=0).rolling(rwidth).sum().iloc[-ndays:]
 
-    def subquery(s):
+    def subquery(s: pd.Series) -> pd.Series:
         # return s[(pd.to_datetime("2020-05-01") <= s.index) & (s.index < pd.to_datetime("2020-11-01"))]
         return s
 
@@ -277,20 +300,20 @@ def plt_mdiff1(
 
 
 def plt_mdiff(
-    fs,
-    ages_old,
-    catcol,
-    vcol="AnzahlTot",
-    name="COVID-Tote",
+    fs: pd.DataFrame,
+    ages_old: pd.DataFrame,
+    catcol: str,
+    vcol: str = "AnzahlTot",
+    name: str = "COVID-Tote",
     *,
     sharey: bool,
     logview: bool,
-    rwidth=14,
-    ndays=60,
-    color=None,
-    weekly=False,
-    multiday=None,
-):
+    rwidth: int = 14,
+    ndays: int = 60,
+    color: ColorType | None = None,
+    weekly: bool = False,
+    multiday: bool | None = None,
+) -> tuple[Figure, NDArray[Any]]:
     # sharey=True
     cats = fs[catcol].unique()
     fig, axs = plt.subplots((len(cats) + 1) // 2, 2, figsize=(10, 10), sharex=True, sharey=sharey)
@@ -402,18 +425,33 @@ ICU_LIM_GREEN_BY_STATE = {
 
 
 class StackBarPlotter:
-    def __init__(self, ax: plt.Axes, xs, allow_negative=False, areamode=False, **kwargs):
+    def __init__(
+        self,
+        ax: Axes,
+        xs: pd.Series | pd.Index | NDArray[Any],
+        *,
+        allow_negative: bool = False,
+        areamode: bool = False,
+        **kwargs: Any,
+    ) -> None:
         self.ax = ax
         self.xs = xs
         self.kwargs = kwargs
         self.sum_below = np.zeros(len(xs))
         self.areamode = areamode
+        self.sum_above: NDArray[np.float64] | None
         if allow_negative:
             self.sum_above = np.zeros(len(xs))
         else:
             self.sum_above = None
 
-    def _doplot(self, xs, ys, bots, kwargs):
+    def _doplot(
+        self,
+        xs: pd.Series | pd.Index | NDArray[Any],
+        ys: pd.Series | NDArray[Any],
+        bots: NDArray[np.float64],
+        kwargs: dict[str, Any],
+    ) -> None:
         if self.areamode:
             self.ax.fill_between(xs, bots, bots + ys, **self.kwargs, **kwargs)
         else:
@@ -425,7 +463,7 @@ class StackBarPlotter:
                 **kwargs,
             )
 
-    def __call__(self, ys, **kwargs):
+    def __call__(self, ys: pd.Series | NDArray[Any], **kwargs: Any) -> None:
         if self.sum_above is not None:
             nolabels = kwargs.copy()
             nolabels["label"] = "_nolegend"
@@ -452,15 +490,15 @@ class StackBarPlotter:
 
 
 def plt_age_sums_ax(  # TODO: Ugly!
-    ax: plt.Axes,
+    ax: Axes,
     data: pd.DataFrame,
     n_days: int,
     col: str = "inz",
     mode: str = "direct",
     weightcol: str | None = None,
-    color_args: dict | None = None,
-):
-    return plt_cat_sums_ax(
+    color_args: dict[str, Any] | None = None,
+) -> None:
+    plt_cat_sums_ax(
         ax,
         data.query("Altersgruppe != 'Alle'"),
         data.query("Altersgruppe == 'Alle'"),
@@ -474,7 +512,7 @@ def plt_age_sums_ax(  # TODO: Ugly!
 
 
 def plt_cat_sums_ax(  # TODO: Ugly!
-    ax: plt.Axes,
+    ax: Axes,
     data_cat: pd.DataFrame,
     data_agg: pd.DataFrame,
     *,
@@ -483,8 +521,8 @@ def plt_cat_sums_ax(  # TODO: Ugly!
     col: str = "inz",
     mode: str = "direct",
     weightcol: str | None = None,
-    color_args: dict | None = None,
-):
+    color_args: dict[str, Any] | None = None,
+) -> None:
     # n_days = (agd_sums_at.iloc[-1]["Datum"] - agd_sums_at.iloc[0]["Datum"]).days
     # n_days = 500
     # print(n_days)
@@ -525,7 +563,7 @@ def plt_cat_sums_ax(  # TODO: Ugly!
         ax.set_ylim(bottom=0, top=1)
 
 
-def ag_def_legend(fig):
+def ag_def_legend(fig: Figure) -> None:
     fig.legend(title="Altersgruppe", loc="center left", bbox_to_anchor=(-0.02, 0.5))
 
 
@@ -536,7 +574,7 @@ def get_data_path(dt: date) -> Path:
     return ARCHIVE_ROOT / dirname / "data"
 
 
-def remove_labels_after(ax: plt.Axes, label: str, **kwargs):
+def remove_labels_after(ax: Axes, label: str, **kwargs: Any) -> None:
     artists, labels = ax.get_legend_handles_labels()
     bev_idx = labels.index(label)
     artists, labels = artists[:bev_idx], labels[:bev_idx]
@@ -545,7 +583,7 @@ def remove_labels_after(ax: plt.Axes, label: str, **kwargs):
 
 
 # For use with https://github.com/statistikat/coronaDAT/
-def get_zip_name(dt: date, pattern: str | typing.Iterable[str]) -> Path:
+def get_zip_name(dt: date, pattern: str | Iterable[str]) -> Path:
     if not isinstance(pattern, str):
         for pattern0 in pattern:
             try:
@@ -564,10 +602,10 @@ def get_zip_name(dt: date, pattern: str | typing.Iterable[str]) -> Path:
 def loadall(
     fname: str,
     limit: int | None = None,
-    normalize=lambda df: df,
+    normalize: Callable[[pd.DataFrame], pd.DataFrame] = lambda df: df,
     csv_args: dict[str, Any] | None = None,
 ) -> pd.DataFrame:
-    daydata_list = []  # type: list[pd.DataFrame]
+    daydata_list: list[pd.DataFrame] = []
     today = date(2023, 6, 30)  # date.today()
     for days_ago in count() if limit is None else range(limit):
         daydate = today - timedelta(days_ago)
@@ -591,10 +629,10 @@ tz_vie = ZoneInfo("Europe/Vienna")
 
 def get_day_zip_name(
     daydate: date | None = None,
-    pattern: str | typing.Iterable[str] | None = None,
+    pattern: str | Iterable[str] | None = None,
     *,
     try_earlier: bool | None = None,
-    warn_yesterday=True,
+    warn_yesterday: bool = True,
 ) -> Path:
     pattern = pattern or ("*_orig_csv_ages", "*_orig_csv_ages.zip", "*_*_orig_csv.zip")
     try_earlier = True if try_earlier is None and daydate is None else try_earlier
@@ -632,7 +670,7 @@ def load_day(
             return typing.cast(pd.DataFrame, pd.read_csv(dayfile, sep=";", **(csv_args or {})))
 
 
-def parseutc_at(col, format=AGES_TIME_FMT):
+def parseutc_at(col: pd.Series, format: str = AGES_TIME_FMT) -> pd.Series:
     return pd.to_datetime(col, utc=True, format=format).dt.tz_convert("Europe/Vienna")
 
 
@@ -643,8 +681,8 @@ def calc_shifted(
     periods: int = 1,
     *,
     newcols: list[str] | None = None,
-    fill=np.nan,
-):
+    fill: float = np.nan,
+) -> Generator[pd.DataFrame]:
     # TODO: Read https://pandas.pydata.org/docs/user_guide/groupby.html and refactor to use index more if useful
 
     ds.sort_values(by=[by, "Datum"] if isinstance(by, str) else [*by, "Datum"], inplace=True)
@@ -653,15 +691,12 @@ def calc_shifted(
     yield shifted
     autonewcols = ds.columns.difference(cols)
     if newcols is None:
-        newcols = autonewcols
+        newcols = list(autonewcols)
     elif not autonewcols.isin(newcols).all():
         raise ValueError("Created columns that were not specified: " + repr(autonewcols))
-    if isinstance(by, str):
-        mask = ds[by] != shifted[by]
-    else:
-        mask = np.zeros(len(ds), dtype=bool)
-        for col in by:
-            mask |= ds[col] != shifted[col]
+    mask = np.zeros(len(ds), dtype=bool)
+    for col in [by] if isinstance(by, str) else by:
+        mask |= (ds[col] != shifted[col]).to_numpy()
     ds.loc[mask, newcols] = fill
 
 
@@ -673,7 +708,7 @@ def load_bezirke(daydate: date | None = None) -> pd.DataFrame:
     return bez
 
 
-def enrich_bez(bez_orig, fs):
+def enrich_bez(bez_orig: pd.DataFrame, fs: pd.DataFrame) -> pd.DataFrame:
     bez = (
         pd.concat(
             [
@@ -706,7 +741,7 @@ def enrich_bez(bez_orig, fs):
     return bez
 
 
-kfz = None
+kfz: pd.DataFrame | None = None
 
 
 def bezname_to_kfz(bezname: str) -> str:
@@ -719,7 +754,7 @@ def bezname_to_kfz(bezname: str) -> str:
             index_col="Bezirk",
             quotechar='"',
         )
-    return kfz.loc[bezname]["ID"]
+    return typing.cast(str, kfz.loc[bezname]["ID"])
 
 
 AGE_FROM_MAP = {
@@ -749,7 +784,9 @@ AGE_TO_MAP = {
 }
 
 
-def enrich_ag(ag_o, agefromto=True, parsedate=True, bev: pd.Series | None = None):
+def enrich_ag(
+    ag_o: pd.DataFrame, *, agefromto: bool = True, parsedate: bool = True, bev: pd.Series | None = None
+) -> pd.DataFrame:
     catcols = ["BundeslandID", "AltersgruppeID", "Geschlecht"]
     faelle_ag = norm_df(ag_o, datecol="Time", format=AGES_TIME_FMT) if parsedate else ag_o
     faelle_ag["AnzEinwohnerFixed"] = faelle_ag["AnzEinwohner"]
@@ -771,7 +808,7 @@ def enrich_ag(ag_o, agefromto=True, parsedate=True, bev: pd.Series | None = None
     with calc_shifted(faelle_ag, catcols, 7) as shifted:
         faelle_ag["AnzahlFaelle7Tage"] = faelle_ag["AnzahlFaelleSum"] - shifted["AnzahlFaelleSum"]
         faelle_ag["inz"] = calc_inz(faelle_ag)
-    faelle_ag["Gruppe"] = faelle_ag["Bundesland"].str.cat([faelle_ag["Altersgruppe"], faelle_ag["Geschlecht"]], sep=" ")
+    faelle_ag["Gruppe"] = faelle_ag["Bundesland"].str.cat(faelle_ag[["Altersgruppe", "Geschlecht"]], sep=" ")
     return faelle_ag
 
 
@@ -784,7 +821,7 @@ def enrich_inz(
     inzcol: str = "inz",
     catcol: str | list[str] = "Bezirk",
     dailycol: str = "AnzahlFaelle",
-):
+) -> None:
     for d in (1, 3, 7, 14):
         sfx = str(d) if d != 1 else ""
         gcol = f"{inzcol}_g{sfx}"
@@ -797,12 +834,12 @@ def enrich_inz(
         df[f"{inzcol}_prev{sfx}"] = df[inzcol] - df[dcol]
 
 
-def g_to_pct(g):
+def g_to_pct(g: float) -> str:
     result = format(g * 100 - 100, "+.3n").replace("-", "-") + "%"
     return "±0%" if result == "+0%" else result
 
 
-def set_pctdiff_formatter(ax):
+def set_pctdiff_formatter(ax: Axes) -> None:
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: g_to_pct(v)))
 
 
@@ -811,23 +848,21 @@ def plt_manychange(
     catcol: str = "Bezirk",
     inzcol: str = "inz",
     weightcol: str = "AnzEinwohner",
-):
+) -> Axes:
     cmap = plt.get_cmap(div_l_cmap)
 
-    def calc_colors(
-        gs: pd.Series,
-    ):
+    def calc_colors(gs: pd.Series) -> NDArray[np.float64]:
         cnorm = matplotlib.colors.TwoSlopeNorm(
             vmin=min(0.99, gs.quantile(0.05)),
             vcenter=1,
             vmax=max(1.01, gs.quantile(0.95)),
         )
-        return cmap(cnorm(gs))
+        return np.asarray(cmap(cnorm(gs)))
 
     colors = calc_colors(df[f"{inzcol}_g7"])
     colors1 = calc_colors(df[f"{inzcol}_g"])
 
-    def plt_rising(col, d_col, **scatterargs):
+    def plt_rising(col: str, d_col: str, **scatterargs: Any) -> tuple[PathCollection, PathCollection]:
         rising = df[d_col] >= 0
         sc_rising = ax.scatter(y=df.loc[rising, catcol], x=df.loc[rising, col], marker="4", **scatterargs)
         sc_falling = ax.scatter(y=df.loc[~rising, catcol], x=df.loc[~rising, col], marker="3", **scatterargs)
@@ -912,12 +947,12 @@ def plt_manychange(
         handles.append(aa7)
         labels.append("7-Tage-Schnitt")
     ax.legend(handles, labels, loc="lower right")
-    ax.set_ylabel(None)
+    ax.set_ylabel("")
 
     return ax
 
 
-def calc_inz(df: pd.DataFrame, dailycol: str = "AnzahlFaelle", ewcol: str = "AnzEinwohner"):
+def calc_inz(df: pd.DataFrame, dailycol: str = "AnzahlFaelle", ewcol: str = "AnzEinwohner") -> pd.Series:
     # The order here is important to not get a (tiny) negative result.
     # Numerical instability is a pain...
     return df[dailycol].rolling(7).sum() / df[ewcol] * 100_000
@@ -977,10 +1012,10 @@ def load_faelle(daydate: date | None = None, bev: pd.Series | None = None) -> pd
             .replace("Alle", "Österreich")
             .set_index(idxs)
         )
-        .join(ag_coarse.xs(">54")[["inz"]].rename(columns={"inz": "ag55_inz"}))
-        .join(ag_coarse.xs("<55")[["inz"]].rename(columns={"inz": "agU55_inz"}))
-        .join(ag_coarse.xs("<25")[["inz"]].rename(columns={"inz": "agU25_inz"}))
-        .join(ag_coarse.xs("25-54")[["inz"]].rename(columns={"inz": "ag25to54_inz"}))
+        .join(ag_coarse["inz"].xs(">54").rename("ag55_inz"))
+        .join(ag_coarse["inz"].xs("<55").rename("agU55_inz"))
+        .join(ag_coarse["inz"].xs("<25").rename("agU25_inz"))
+        .join(ag_coarse["inz"].xs("25-54").rename("ag25to54_inz"))
     )
     faelle.reset_index(inplace=True)
     enrich_hosp_data(faelle)
@@ -992,11 +1027,11 @@ def load_faelle(daydate: date | None = None, bev: pd.Series | None = None) -> pd
     return faelle
 
 
-bglinestyle_nc = {"zorder": -1, "linewidth": 0.7}
+bglinestyle_nc: dict[str, Any] = {"zorder": -1, "linewidth": 0.7}
 bglinestyle = dict(color="grey", **bglinestyle_nc)
 
 
-def plot_with_hline(ds: pd.DataFrame, ax: plt.Axes, col: str, color: str, label: str, **kwargs):
+def plot_with_hline(ds: pd.DataFrame, ax: Axes, col: str, color: str, label: str, **kwargs: Any) -> None:
     ls = dict(bglinestyle)
     ls["color"] = color
     ds.plot(ax=ax, color=color, label=label, y=col, **kwargs)
@@ -1105,7 +1140,7 @@ BEZ_GKZ_GEO_ORDER = (
 assert len(set(BEZ_GKZ_GEO_ORDER)) == len(BEZ_GKZ_GEO_ORDER), str(Counter(BEZ_GKZ_GEO_ORDER).most_common(1))
 
 
-def set_logscale(ax, reduced=False, axis="y"):
+def set_logscale(ax: Axes, *, reduced: bool = False, axis: Literal["x", "y"] = "y") -> None:
     (ax.set_yscale if axis == "y" else ax.set_xscale)("log", base=2)
     laxis = ax.yaxis if axis == "y" else ax.xaxis
     laxis.set_major_locator(matplotlib.ticker.LogLocator(base=10, subs=[0.3, 1] if reduced else [0.2, 0.3, 0.5, 1]))
@@ -1114,7 +1149,7 @@ def set_logscale(ax, reduced=False, axis="y"):
     laxis.set_major_formatter(fmt)
 
 
-def plot_detail_ax(faelle: pd.DataFrame, ax: plt.Axes):
+def plot_detail_ax(faelle: pd.DataFrame, ax: Axes) -> Axes:
     faelle = faelle.replace(np.inf, np.nan)
     latest = faelle.index.get_level_values("Datum")[-1]
     first = faelle.index.get_level_values("Datum")[0]
@@ -1165,7 +1200,7 @@ def plot_detail_ax(faelle: pd.DataFrame, ax: plt.Axes):
         else:  # Abwasser_y
             abwcol = "Abwasser_y"
             syncarea = faelle.query("Datum >= '2022-09-01' and Datum <= '2022-11-01'")
-            maxabwi = syncarea["Abwasser_y"].idxmax()
+            maxabwi = typing.cast(pd.Timestamp, syncarea["Abwasser_y"].idxmax())
             maxinz = (
                 syncarea.loc[
                     (syncarea.index >= maxabwi - timedelta(14)) & (syncarea.index <= maxabwi + timedelta(14)), "inz"
@@ -1208,7 +1243,8 @@ def plot_detail_ax(faelle: pd.DataFrame, ax: plt.Axes):
     if "icu" in faelle.columns:
         plot_with_hline(faelle, ax2, "icu", "darkred", "ICU-Belegung")
     if "dead" in faelle.columns:
-        lastls = "--" if faelle["dead"].last_valid_index().year > 2021 else "-"
+        last_dead = typing.cast(pd.Timestamp | None, faelle["dead"].last_valid_index())
+        lastls = "--" if last_dead is not None and last_dead.year > 2021 else "-"
         ax2.plot(faelle.iloc[-8:]["dead"], color="black", alpha=0.3, ls=lastls)
         plot_with_hline(faelle.query("Datum < '2022-01-01'"), ax2, "dead", "black", "7-Tage-Summe Tote")
         plot_with_hline(faelle.query("Datum >= '2022-01-01'"), ax2, "dead", "black", "_7-Tage-Summe Tote vol.", ls="--")
@@ -1249,7 +1285,8 @@ def plot_detail_ax(faelle: pd.DataFrame, ax: plt.Axes):
         prop=prop,
         frameon=False,
     )
-    ax.get_legend().remove()
+    if legend := ax.get_legend():
+        legend.remove()
 
     xax: matplotlib.axis.XAxis = ax.xaxis
     # xax.set_minor_locator(matplotlib.dates.WeekdayLocator())
@@ -1270,11 +1307,11 @@ def plot_detail_ax(faelle: pd.DataFrame, ax: plt.Axes):
     return ax2
 
 
-def plot_detail(faelle: pd.DataFrame, figname: str):
+def plot_detail(faelle: pd.DataFrame, figname: str | None) -> Figure:
     fig, ax = plt.subplots(figsize=(16 * 0.7, 9 * 0.7))
     plot_detail_ax(faelle, ax)
     fig.autofmt_xdate(which="major")
-    fig.suptitle(figname)
+    fig.suptitle(figname or "")
     fig.tight_layout()
     return fig
 
@@ -1293,19 +1330,26 @@ BUNDESLAND_BY_ID = {
 }
 
 
-def filterlatest(ds: pd.DataFrame, x="Datum") -> pd.DataFrame:
-    return ds[ds[x] == ds[x].iloc[-1]]
+def filterlatest(ds: pd.DataFrame, x: str = "Datum") -> pd.DataFrame:
+    return typing.cast(pd.DataFrame, ds[ds[x] == ds[x].iloc[-1]])
 
 
-def set_percent_opts(ax: plt.Axes, freq=None, decimals=0, xmax=1):
+def set_percent_opts(ax: Axes, freq: float | None = None, decimals: int | None = 0, xmax: float = 1) -> None:
     ax.get_yaxis().set_major_formatter(matplotlib.ticker.PercentFormatter(xmax=xmax, decimals=decimals))
     if freq is not None:
         ax.get_yaxis().set_major_locator(matplotlib.ticker.MultipleLocator(freq))
 
 
 def set_date_opts(
-    ax: plt.Axes, xs: pd.Series = None, showyear=None, showday=None, week_always=False, autoyear=False, labelrot=False
-):
+    ax: Axes,
+    xs: pd.Series | pd.Index | None = None,
+    *,
+    showyear: bool | None = None,
+    showday: bool | None = None,
+    week_always: bool = False,
+    autoyear: bool = False,
+    labelrot: bool = False,
+) -> None:
     n = (
         ax.get_xlim()[1] - ax.get_xlim()[0]
         if xs is None
@@ -1353,20 +1397,22 @@ def plt_cat_dists(
     catcol: str,
     stamp: str,
     *,
-    datefrom=None,
-    shortrange=40,
-):
+    datefrom: pd.Timestamp | None = None,
+    shortrange: int = 40,
+) -> None:
     ncats = data_cat[catcol].nunique()
     hugemode = ncats > 11
     pltagg = data_agg if datefrom is None else data_agg[data_agg["Datum"] >= datefrom]
 
     pltdates = pltagg["Datum"]
 
-    def plt_cumpct(title, data_agg, data_cat, labelend=True, continous=True):
-        fig = plt.Figure()
+    def plt_cumpct(
+        title: str, data_agg: pd.DataFrame, data_cat: pd.DataFrame, *, labelend: bool = True, continous: bool = True
+    ) -> Axes:
+        fig = Figure()
         ax = fig.subplots()
         ax.set_title(f"{bundesland}: {title} je {catcol}{stamp}")
-        styleargs = {} if continous else {"ds": "steps-mid", "solid_joinstyle": "miter"}
+        styleargs: dict[str, Any] = {} if continous else {"ds": "steps-mid", "solid_joinstyle": "miter"}
         sns.lineplot(
             ax=ax,
             data=data_agg,
@@ -1415,12 +1461,12 @@ def plt_cat_dists(
     if False:
         display(plt_cumpct("Kumulative Inzidenz", data_agg, data_cat).figure)
 
-    def norm100agg(faelle):
+    def norm100agg(faelle: pd.DataFrame) -> pd.DataFrame:
         faelle = faelle.copy()
         faelle["AnzahlFaelleSumProEW"] = faelle["AnzahlFaelleSum"] / faelle["AnzahlFaelleSum"].iloc[-1]
         return faelle
 
-    def norm100(faelle):
+    def norm100(faelle: pd.DataFrame) -> pd.DataFrame:
         faelle = faelle.copy()
         for cat in faelle[catcol].unique():
             mask = faelle[catcol] == cat
@@ -1458,7 +1504,7 @@ def plt_cat_dists(
         ax.set_ylim(-0.005, 1.005)
         display(ax.figure)
 
-    fig = plt.Figure(figsize=(16, 9))
+    fig = Figure(figsize=(16, 9))
     ax = fig.subplots()
     ax.set_title(f"{bundesland}: Inzidenz im Gesamtverlauf je {catcol}{stamp}")
     # ax.set_ylim(bottom=0, top=agd_sums_at['inz'].max() * 1.05)
@@ -1478,7 +1524,7 @@ def plt_cat_dists(
     stampit(fig)
     display(fig)
 
-    fig = plt.Figure(figsize=(15, 4.95))
+    fig = Figure(figsize=(15, 4.95))
     ax = fig.subplots()
     # ax.set_title(f"{bundesland}: Inzidenz im Gesamtverlauf nach Altersgruppe" + stamp)
     # ax.set_ylim(bottom=0, top=agd_sums_at['inz'].max() * 1.05)
@@ -1506,7 +1552,7 @@ def plt_cat_dists(
     inzmin = max(0, pltagg["inz"].min() * 0.95)
 
     # with plt.rc_context({'axes.prop_cycle': cycler(color=sns.color_palette("rainbow", n_colors=10))}):
-    fig = plt.Figure(figsize=(16, 9))
+    fig = Figure(figsize=(16, 9))
     ax = fig.subplots()
     fig.suptitle(f"{bundesland}: Anteil Fälle pro Woche je {catcol}{stamp}")
     ax.set_axisbelow(False)
@@ -1543,7 +1589,7 @@ def plt_cat_dists(
     stampit(fig)
     display(fig)
 
-    fig = plt.Figure(figsize=(16, 9))
+    fig = Figure(figsize=(16, 9))
     ax = fig.subplots()
     fig.suptitle(f"{bundesland}: Inzidenzverhältnisse je {catcol}{stamp}")
     ax.set_axisbelow(False)
@@ -1580,14 +1626,14 @@ def plt_cat_dists(
     display(fig)
 
     if False:
-        fig = plt.Figure()
+        fig = Figure()
         ax = fig.subplots()
         plt_age_sums_ax(ax, data_agg, shortrange, "AnzahlFaelle")
         ax.set_title(f"{bundesland}: Fälle der letzten Tage je {catcol}{stamp}", fontsize=10)
         ag_def_legend(fig)
         display(fig)
 
-    def add_casenums(ax: plt.Axes):
+    def add_casenums(ax: Axes) -> None:
         ax2 = ax.twinx()
         ax2.plot(
             data_agg["Datum"].iloc[-shortrange:],
@@ -1622,7 +1668,7 @@ def plt_cat_dists(
         ax2.get_yaxis().set_major_locator(matplotlib.ticker.LinearLocator(11))
         ax2.tick_params(axis="x", bottom=False, labelbottom=False)
 
-    fig = plt.Figure(figsize=(10, 5))
+    fig = Figure(figsize=(10, 5))
     fig.suptitle(f"{bundesland}: Fallanteil pro Tag je {catcol}{stamp}", y=1.01, size=11)
     ax = fig.subplots()
     ax.set_ylabel("Anteil an neuen Fällen")
@@ -1653,7 +1699,7 @@ def plt_cat_dists(
     stampit(fig)
     display(fig)
 
-    fig = plt.Figure(figsize=(10, 5))
+    fig = Figure(figsize=(10, 5))
     fig.suptitle(f"{bundesland}: Fälle pro Tag je {catcol}{stamp}", y=1.01, size=11)
     ax = fig.subplots()
     ax.set_ylabel("Anzahl neuer Fälle")
@@ -1680,7 +1726,7 @@ def plt_cat_dists(
     stampit(fig)
     display(fig)
 
-    fig = plt.Figure(figsize=(10, 5))
+    fig = Figure(figsize=(10, 5))
     fig.suptitle(f"{bundesland}: Verhältnisse Tagesinzidenz je {catcol}{stamp}", y=1.01, size=11)
     ax = fig.subplots()
     ax.set_ylabel("Anteil an Inzidenzsumme")
@@ -1715,7 +1761,7 @@ DS_BMG = "BMSGPK"
 DS_BOTH = f"{DS_AGES}, {DS_BMG}"
 
 
-def figfineprint(fig: plt.Figure, s: str):
+def figfineprint(fig: Figure | SubFigure, s: str) -> None:
     # return
     fig.text(
         0,
@@ -1729,12 +1775,12 @@ def figfineprint(fig: plt.Figure, s: str):
     )
 
 
-def stampit(fig: plt.Figure, dsource: str = DS_AGES):
+def stampit(fig: Figure | SubFigure, dsource: str = DS_AGES) -> None:
     # return
     figfineprint(fig, f"Rohdatenquelle: {dsource} | Darstellung & Bearbeitung: @zeitferne")
 
 
-def load_bev(*, ages_age_groups=True) -> pd.DataFrame:
+def load_bev(*, ages_age_groups: bool = True) -> pd.Series:
     result = pd.read_csv(
         DATAROOT / "statat-bevstprog/latest/OGD_bevstprog_PR_BEVJD_7.csv", sep=";", encoding="utf-8"
     ).rename(
@@ -1763,8 +1809,8 @@ def load_bev(*, ages_age_groups=True) -> pd.DataFrame:
 
 
 def bev_to_daily(
-    statbev: pd.DataFrame, minyear: int = 2020, maxyear: int | None = None, *, add_at_sum=True
-) -> pd.DataFrame:
+    statbev: pd.Series, minyear: int = 2020, maxyear: int | None = None, *, add_at_sum: bool = True
+) -> pd.Series:
     origlevels = statbev.index.names
     if maxyear is None:
         maxyear = datetime.now(UTC).year + 1
@@ -1778,5 +1824,5 @@ def bev_to_daily(
     )
     if add_at_sum:
         pandembev = add_sum_rows(pandembev.to_frame(), "BundeslandID", 10)["AnzEinwohner"]
-    pandembev.index = pandembev.index.reorder_levels(origlevels)
+    pandembev.index = typing.cast(pd.MultiIndex, pandembev.index).reorder_levels(origlevels)
     return pandembev

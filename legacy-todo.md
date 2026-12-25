@@ -23,6 +23,10 @@ Paths are relative to `COVAT_COLLECT_ROOT`, archives to `data/covid` in covidat-
       probably fail only because a single day of data was available, but this is
       not confirmed.
 
+- [ ] **Missing input file:** `cov.bezname_to_kfz` reads `kennzeichen_at.csv` from the
+      working directory, but the file is in neither repository. Cell `4c1efe6e` uses
+      the function to label plots by `Bezirk`.
+
 ## `collectwien`
 
 - [ ] **`collectwien` does not match the archive or the notebook:**

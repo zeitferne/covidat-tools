@@ -95,8 +95,7 @@ def test_recovers_true_factors(extra_days: int) -> None:
 
     for stat in RANGE:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in ("min", "median", "max"):
-        assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
     for stat in ("median", "high"):
         assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
@@ -182,9 +181,9 @@ def test_report_after_holiday_without_comparable_ones_has_no_estimate() -> None:
     # The only comparable report is from 2025-12-09, others are too new
     esti = calc_esti(make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday))
 
-    for factors in (esti.change_compl, esti.change_agg_cum, esti.change_agg_inner_cum):
+    for factors in (esti.change_compl["median"], esti.change_agg_cum, esti.change_agg_inner_cum["median"]):
         assert factors.index.min() == 2
-        assert factors["median"].loc[2:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS[2:])
+        assert factors.loc[2:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS[2:])
 
 
 def test_fallback_ignores_reports_after_holiday() -> None:
@@ -194,8 +193,7 @@ def test_fallback_ignores_reports_after_holiday() -> None:
     esti = calc_esti(reports, days=380)
 
     assert esti.change_compl.empty
-    for stat in ("min", "median", "max"):
-        assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
     for stat in RANGE:
         assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
@@ -279,13 +277,12 @@ def test_skipped_reports_do_not_change_main_factors() -> None:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
-def test_skipped_reports_do_not_change_weekly_factors() -> None:
-    regular = calc_esti(make_reports(FINALS))
+def test_skipped_reports_do_not_change_fallback_factors() -> None:
     esti = calc_esti(make_reports(FINALS, skip=(20, 21, 22)))
 
-    assert esti.change_agg["max"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(
-        regular.change_agg["max"].loc[:MAX_ESTI_AGE].tolist()
-    )
+    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
+    for stat in RANGE:
+        assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_first_reported_as_zero() -> None:
@@ -313,8 +310,7 @@ def test_changed_definition_of_influenza() -> None:
     assert estimate.tolist() == pytest.approx(FINALS[estimate.index].tolist())
     for stat in RANGE:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in ("min", "max"):
-        assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_local_estimate_ignores_other_definitions() -> None:
@@ -346,7 +342,7 @@ def test_small_values_only_have_fallback_factors() -> None:
     esti = calc_esti(make_reports(FINALS_SMALL))
 
     assert esti.change_compl.empty
-    assert esti.change_agg_cum["median"].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_no_admissions_have_no_factors() -> None:

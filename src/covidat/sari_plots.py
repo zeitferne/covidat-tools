@@ -456,7 +456,7 @@ def _calc_n_prelim(esti: EstiInfo) -> int:
 
     compl = esti.change_compl["median"]
     maxprelim = 10.0 if compl.empty else n_unreliable(compl)
-    prelim = n_unreliable(compl.combine_first(esti.change_agg_cum["median"]))
+    prelim = n_unreliable(compl.combine_first(esti.change_agg_cum))
     if not np.isfinite(maxprelim):
         maxprelim = 10
     if not np.isfinite(prelim):
@@ -486,7 +486,7 @@ def _plt_estimated_line(
     # print(cname, f"{prelim=}")
     estiy = (last * change_compl["median"]).reindex(last.index).combine_first(last.iloc[prelim:]).sort_index()
     # Uses the less reliable factors only where there are no others
-    with_fallback = estiy.combine_first(_apply_factors(last, esti.change_agg_cum["median"], esti))
+    with_fallback = estiy.combine_first(_apply_factors(last, esti.change_agg_cum, esti))
     if cum:
         estiy, with_fallback = (ys[::-1].cumsum(skipna=False)[::-1] for ys in (estiy, with_fallback))
     ymax = 0.0

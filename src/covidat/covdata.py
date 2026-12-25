@@ -63,10 +63,10 @@ class EstiInfo:
     """
 
     change_single: pd.DataFrame
-    change_agg: pd.DataFrame
-    change_agg_cum: pd.DataFrame
-    change_agg_inner_cum: pd.DataFrame
     change_compl: pd.DataFrame
+    # Fallback (chain ladder): median factors, and their range
+    change_agg_cum: pd.Series[float]
+    change_agg_inner_cum: pd.DataFrame
     esti_len: int
 
 
@@ -95,7 +95,9 @@ def _summarize_factors(sariat: pd.DataFrame, col: str) -> pd.DataFrame:
     )
 
 
-def _calc_final_factors(sariat: pd.DataFrame, is_recent: pd.Series[bool]) -> pd.DataFrame:
+def _calc_final_factors(
+    sariat: pd.DataFrame, is_recent: pd.Series[bool], *, newest_without_workday: bool
+) -> pd.DataFrame:
     """Summarize `change_compl` by age, using only recent reports that are comparable with the newest one.
 
     Without any working day before the report, much less is known about the newest weeks. As such reports are rare,
@@ -103,7 +105,7 @@ def _calc_final_factors(sariat: pd.DataFrame, is_recent: pd.Series[bool]) -> pd.
     """
     no_workday = sariat["workdays"] == 0
     is_affected = sariat.index.get_level_values("i_age") < _N_WEEKS_AFFECTED_BY_WORKDAYS
-    if no_workday[sariat["FileDate"] == sariat["FileDate"].max()].any():
+    if newest_without_workday:
         is_comparable = no_workday.where(is_affected, is_recent)
     else:
         is_comparable = is_recent & ~(no_workday & is_affected)
@@ -118,6 +120,11 @@ def calc_esti(
     definition_changes: Sequence[pd.Timestamp] = (),
 ) -> EstiInfo:
     """Calculate by which factors reported values still change, depending on their age.
+
+    `change_compl` compares reported with final values directly. If there are too few large enough final values,
+    `change_agg_cum` is the fallback. This is the chain ladder method, which insurers use for claims that are reported
+    late: It multiplies the typical changes from each report to the next ("age-to-age" or "development factors"). Unlike
+    usual there, these are medians and not averages weighted by volume, so that they are robust against outliers.
 
     Only the weeks of the last `days` are used and returned. Nevertheless, pass all reports, as older ones are
     needed if there was no working day before the newest report.
@@ -142,6 +149,7 @@ def calc_esti(
     newest_weeks = pd.Series(sariat.index.get_level_values("Datum"), index=sariat.index).groupby("FileDate").max()
     workdays = count_workdays_before_report(cast(pd.DatetimeIndex, newest_weeks.index), pd.DatetimeIndex(newest_weeks))
     sariat["workdays"] = fdates.map(dict(zip(newest_weeks.index, workdays, strict=True)))
+    newest_without_workday = bool(workdays[newest_weeks.index.argmax()] == 0)
 
     min_prev_val_for_esti = 15
     is_last = fdates == pd.Series(fdates, index=sariat.index).groupby(sariat["definition"]).transform("max")
@@ -172,9 +180,10 @@ def calc_esti(
 
     dates = sariat.index.get_level_values("Datum")
     is_recent = pd.Series(True if days is None else dates > dates.max() - timedelta(days), index=sariat.index)
-    change_compl = _calc_final_factors(sariat, is_recent)
+    change_compl = _calc_final_factors(sariat, is_recent, newest_without_workday=newest_without_workday)
     sariat = sariat.loc[is_recent].copy()
 
+    # Chain ladder
     esti_len = 10
     ages = pd.Series(sariat.index.get_level_values("i_age"), index=sariat.index)
     min_val_for_change = 3
@@ -193,20 +202,14 @@ def calc_esti(
     )
     sariat["change_rel_cum"] = (
         sariat.groupby(["FileDate"])["change_rel"]
-        .transform(lambda s: s.cumprod()[::-1])
+        .cumprod()
         # Otherwise changes of older weeks are missing in the product
         .where(ages.groupby(sariat["FileDate"]).transform("max") > esti_len)
     )
     # display(sariat)
 
-    change_rel_r = (
-        sariat.loc[np.isfinite(sariat["change_rel"])]
-        .groupby("i_age")["change_rel"]
-        .agg(["min", "max", "median", "count"])
-        .loc[lambda df: df["count"] >= _MIN_REPORTS_FOR_FACTORS, ["min", "max", "median"]]
-        .sort_index()
-    )
-    if sariat.loc[sariat["FileDate"] == sariat["FileDate"].max(), "workdays"].eq(0).any():
+    change_rel_r = _summarize_factors(sariat, "change_rel")["median"]
+    if newest_without_workday:
         # The factors are from usual reports, so they are far too low for these weeks
         change_rel_r = change_rel_r.loc[_N_WEEKS_AFFECTED_BY_WORKDAYS:]
     # If the factor of an age is missing, there are none for newer weeks either
@@ -268,9 +271,8 @@ def calc_esti(
 
     return EstiInfo(
         change_single=sariat,
-        change_agg=change_rel_r,
+        change_compl=change_compl,
         change_agg_cum=change_cum_r,
         change_agg_inner_cum=change_cum_inner_r,
-        change_compl=change_compl,
         esti_len=esti_len,
     )

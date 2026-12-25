@@ -64,7 +64,7 @@ can also be useful if you plan to use R, Excel, etc. to analyze the data:
 
   This script is built to run without any library dependencies, for speedier
   execution of the "no-op" path in GitHub actions.
-* [**collectshortage:**](src/covidat/collectshortage.py) Summarizes collected basg-medicineshortage data into a
+* [**collectshortage:**](src/covidat/medshort.py) Summarizes collected basg-medicineshortage data into a
   single csv (count of limited products per day, usage (human/animal), and type
   of limitation)
 

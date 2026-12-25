@@ -17,7 +17,7 @@ from matplotlib.figure import Figure, SubFigure
 from matplotlib.typing import ColorType
 from numpy.typing import NDArray
 
-from .covdata import SHORTNAME_BY_BUNDESLAND
+from .covdata import SHORTNAME_BY_BUNDESLAND, add_sum_rows
 from .util import DATAROOT
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ def labelend2(
     ycol: str,
     cats: str = "Bundesland",
     x: str = "Datum",
-    shorten: Callable[[str], str] = lambda c: SHORTNAME_BY_BUNDESLAND[c],
+    shorten: Callable[[Any], str] = lambda c: SHORTNAME_BY_BUNDESLAND[c],
     colorize: Sequence[ColorType] | None = None,
     ends: tuple[bool, bool] = (False, True),
     *,
@@ -93,17 +93,6 @@ def sortedlabels(
             val = mms0.loc[mms0[cat] == bl, by].dropna().iloc[-1]
             hls[i] = (art, f"{bl}: {fmtval(val)}")
     return zip(*hls, strict=True)
-
-
-def sum_rows(df: pd.DataFrame, cname: str, csval: str | int, agg: str | dict[str, str] = "sum") -> pd.DataFrame:
-    dfsum = df.groupby(level=[n for n in df.index.names if n != cname], sort=False).agg(agg)
-    dfsum[cname] = csval
-    dfsum.set_index(cname, append=True, inplace=True, verify_integrity=True)
-    return dfsum.reorder_levels(typing.cast(list[str], df.index.names))
-
-
-def add_sum_rows(df: pd.DataFrame, cname: str, csval: str | int, agg: str | dict[str, str] = "sum") -> pd.DataFrame:
-    return pd.concat([df, sum_rows(df, cname, csval, agg)])
 
 
 def plt_mdiff1(

@@ -29,8 +29,8 @@ dependencies = [
 
 [project.scripts]
 dldata = "covidat.dldata:main"
-collectshortage = "covidat.collectshortage:main"
-collectsvat = "covidat.collectsvat:main"
+collectshortage = "covidat.medshort:main"
+collectsvat = "covidat.sickleave:main"
 
 [project.urls]
 Documentation = "https://github.com/zeitferne/covidat-tools#readme"
@@ -62,7 +62,7 @@ python-downloads = "manual"
 
 [tool.mypy]
 # These have no annotations and no stubs, but calling them is fine
-untyped_calls_exclude = ["matplotlib.dates"]
+untyped_calls_exclude = ["matplotlib.dates", "IPython"]
 
 [tool.ruff]
 target-version = "py314"

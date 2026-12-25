@@ -21,6 +21,17 @@ def loadall_csv(fname_glob: str, *, min_distance: timedelta = timedelta(0)) -> p
     )
 
 
+def sum_rows(df: pd.DataFrame, cname: str, csval: str | int, agg: str | dict[str, str] = "sum") -> pd.DataFrame:
+    dfsum = df.groupby(level=[n for n in df.index.names if n != cname], sort=False).agg(agg)
+    dfsum[cname] = csval
+    dfsum.set_index(cname, append=True, inplace=True, verify_integrity=True)
+    return dfsum.reorder_levels(cast(list[str], df.index.names))
+
+
+def add_sum_rows(df: pd.DataFrame, cname: str, csval: str | int, agg: str | dict[str, str] = "sum") -> pd.DataFrame:
+    return pd.concat([df, sum_rows(df, cname, csval, agg)])
+
+
 SHORTNAME_BY_BUNDESLAND = {
     "Burgenland": "B",
     "Kärnten": "K",

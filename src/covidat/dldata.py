@@ -20,7 +20,7 @@ from http import HTTPStatus
 from itertools import chain
 from os.path import basename
 from pathlib import Path, PurePath, PurePosixPath
-from typing import Any, Never, TypeVar
+from typing import Any, Never
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlparse
 from urllib.request import urlopen
@@ -33,10 +33,7 @@ from .util import DATAROOT, DL_TSTAMP_FMT, LOG_FORMAT, Openable, parse_statat_da
 logger = logging.getLogger(__name__)
 
 
-TFn = TypeVar("TFn", bound=Callable[..., object])
-
-
-def _register_fn(fn: TFn, registry: dict[str, TFn], prefix: str = "") -> TFn:
+def _register_fn[TFn: Callable[..., object]](fn: TFn, registry: dict[str, TFn], prefix: str = "") -> TFn:
     name = fn.__name__
     if prefix:
         name = name.removeprefix(prefix)
@@ -148,7 +145,7 @@ def dlpath_from_date(fstem: str, fext: str, ts: datetime | None, cfg: DlCfg) -> 
 
 
 def need_resp_for_filename(fext: str, cfg: DlCfg) -> bool:
-    return not fext or cfg.use_disposition_fname or cfg.archive and not isinstance(cfg.extract_date, datetime)
+    return not fext or cfg.use_disposition_fname or (cfg.archive and not isinstance(cfg.extract_date, datetime))
 
 
 def dlpath_from_resp(
@@ -313,9 +310,12 @@ def write_data_tmp(newpath: Path, data: bytes, cfg: DlCfg) -> Path:
 @date_extractor
 def ages_versiondate(resp: urllib.response.addinfourl, data: bytes) -> datetime | None:
     try:
-        with io.BytesIO(data) as data_io, ZipFile(data_io) as zf, zf.open("Version.csv") as verfile, io.TextIOWrapper(
-            verfile, encoding="utf-8"
-        ) as verfile_s:
+        with (
+            io.BytesIO(data) as data_io,
+            ZipFile(data_io) as zf,
+            zf.open("Version.csv") as verfile,
+            io.TextIOWrapper(verfile, encoding="utf-8") as verfile_s,
+        ):
             ver = next(iter(csv.DictReader(verfile_s, delimiter=";")))["CreationDate"]
     except Exception as exc:
         md = get_moddate(resp.headers)
@@ -374,7 +374,7 @@ _conservative_save_rng = "A-Za-z0-9"
 _always_safe_rng = f"-{_conservative_save_rng}_ öÖäÄüÜß+()=!,;"  # Never safe: ?/\
 # Careful with dots. We need to allow them (almost every filename contains them),
 # but they must not occur more than once in sequence
-is_safe_fname = re.compile(fr"^(?:\.?[{_always_safe_rng}])*\.?[{_conservative_save_rng}]$").fullmatch
+is_safe_fname = re.compile(rf"^(?:\.?[{_always_safe_rng}])*\.?[{_conservative_save_rng}]$").fullmatch
 
 
 @downloader_factory
@@ -464,9 +464,9 @@ def download_unique_links_re(url: str, source_re: re.Pattern[str], dlcfg: DlCfg)
     finally:
         # TODO: This is still not safe against crashes/poweroffs. We'll be left with
         # inconsistent data that will block us from donwloading anything
-        with io.StringIO() if dlcfg.dry_run else open(
-            urllistfilename, "w", newline="", encoding="utf-8"
-        ) as urllistfile:
+        with (
+            io.StringIO() if dlcfg.dry_run else open(urllistfilename, "w", newline="", encoding="utf-8") as urllistfile
+        ):
             urlwriter = csv.DictWriter(urllistfile, csv_cols)
             urlwriter.writeheader()
             urlwriter.writerows({"url": k, "name": v} for k, v in newurllist.items())
@@ -568,7 +568,7 @@ def execute_dlset(
         if override is not None:
             enable = override
 
-    if not enable or only_archivable and not params.get("archive", True):
+    if not enable or (only_archivable and not params.get("archive", True)):
         return
 
     downloader(dlcfg)
@@ -615,7 +615,7 @@ def main() -> None:
 
     with open(args.config_path, "rb") as cfgfile:
         cfg = tomllib.load(cfgfile)
-    tag_map = {t: True for t in args.enable_tags} if args.enable_tags else {}
+    tag_map = dict.fromkeys(args.enable_tags, True) if args.enable_tags else {}
     execute_config(
         cfg,
         only_archivable=args.only_archivable,

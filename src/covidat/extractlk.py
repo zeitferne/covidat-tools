@@ -9,15 +9,13 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo
 
 import dateparser
 from bs4 import BeautifulSoup
 
 if TYPE_CHECKING:
-    from _csv import _writer
+    from _csv import Writer
 
-tz_vie = ZoneInfo("Europe/Vienna")
 
 TITLE_RE = re.compile(r"<title>([^<]*)</title>")
 TS_RE = re.compile(r"\(Stand\s+([^)]+)\s*(?:\)|$)")
@@ -72,22 +70,20 @@ vollständig (?:grund)?immunisiert\.? \(?(?:das|dies) (?:entspricht|sind) (?P<ns
 Von den in der vergangenen Kalenderwoche aufgenommenen und intensivmedizinisch
 zu versorgenden Patientinnen (?:und|bzw\.) Patienten sind (?P<ricu>[0-9,.]+ Prozent|alle)
 (?P<invicu>nicht )?vollständig
-(?:grund)?immunisiert\.? \(?(?:das|dies) (?:entspricht|sind) (?P<icuunvacc>\d+) Person(?:en)?\)?""".replace(
-        "\n", " "
-    ),
+(?:grund)?immunisiert\.? \(?(?:das|dies) (?:entspricht|sind) (?P<icuunvacc>\d+) Person(?:en)?\)?""".replace("\n", " "),
     re.IGNORECASE,
 )
 
 print(HOSP_WEEKLY_RE.pattern)
 
 
-def processfile(fname: Path, ofile: "csv.DictWriter[str]", deathfile: "_writer") -> None:
+def processfile(fname: Path, ofile: csv.DictWriter[str], deathfile: Writer) -> None:
     with open(fname, encoding="utf-8") as f:
         text = f.read()
     processtext(text, fname, ofile, deathfile)
 
 
-def toint(s: str | None) -> None | int:
+def toint(s: str | None) -> int | None:
     if s is None:
         return None
     try:
@@ -123,8 +119,8 @@ def gethospoccupancy(mhosp: re.Match[str] | None) -> tuple[None, None] | tuple[s
     return (n, n2)
 
 
-def extracthospvax(rtext: str, _fname: str) -> dict[str, None | float | int | str]:
-    rvals: list[None | int | float | str] = [None] * 4
+def extracthospvax(rtext: str, _fname: str) -> dict[str, float | int | str | None]:
+    rvals: list[int | float | str | None] = [None] * 4
     mhosp = NST_VACC_RE.search(rtext)
     rvals[:2] = gethospoccupancy(mhosp)
     mhosp = ICU_VACC_RE.search(rtext)
@@ -221,7 +217,7 @@ def findts(text: str, fname: Path) -> datetime | None:
     return ttl_ts
 
 
-def processtext(text: str, fname: Path, ofile: "csv.DictWriter[str]", deathfile: "_writer") -> None:
+def processtext(text: str, fname: Path, ofile: csv.DictWriter[str], deathfile: Writer) -> None:
     ts = findts(text, fname)
     if ts is None:
         # print("Skipping", fname.name, m.group(1), "no timestamp")
@@ -233,7 +229,7 @@ def processtext(text: str, fname: Path, ofile: "csv.DictWriter[str]", deathfile:
         #    ts,
         # )
         rtext = HWS_RE.sub(" ", BeautifulSoup(text, "html.parser").get_text()).replace("\r", "\n")
-        row: dict[str, str | float | None | datetime] = {"Datum": ts, "id": fname.name}
+        row: dict[str, str | float | datetime | None] = {"Datum": ts, "id": fname.name}
         # with open(fname.stem + ".txt", "w", encoding="utf-8", newline="") as oof:
         #    oof.write(rtext)
         chvals: Sequence[int | None]
@@ -243,7 +239,7 @@ def processtext(text: str, fname: Path, ofile: "csv.DictWriter[str]", deathfile:
             # mch = CARE_HOME_RE.search(rtext) or CARE_HOME_RE_2.search(rtext)
             mch = CARE_HOME_RE_LN.search(rtext)
             if mch:
-                chvals_raw: list[None | str] = [None] * 3
+                chvals_raw: list[str | None] = [None] * 3
                 chvals_raw[0] = mch.group(1)
                 if chvals_raw[0] == "von":
                     chvals_raw[0] = None
@@ -303,24 +299,38 @@ AGE_PAT = r"(?P<age>\d+)[-. ]+(?:jähr?i?g?e?r?e?|jähirger|jährigeer)"
 DEAD_RES = tuple(
     re.compile(p, re.IGNORECASE)
     for p in [
-        rf"{AGE_PAT} (?P<label>[A-Za-z]+)[,.]? {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?),?"
-        rf"{COND_PAT}?\s*(?:Todesdatum\b(?:[.,:] ?| )"
-        rf"(?P<deathdate>[^\n(,]+))?\s*[(,](?!.*Todesdatum)\s*(?P<deathloc>[^\n)]+)",
-        rf"{AGE_PAT} (?P<label>[A-Za-z]+)[,.]?"
-        rf" {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?),?"
-        rf"{COND_PAT}?\s*"
-        r"(?:Todesdatum\b(?:[.,:] ?| )(?P<deathdate>[^\n(,]+))(?:\n|$)(?P<deathloc>never){0}",
+        (
+            rf"{AGE_PAT} (?P<label>[A-Za-z]+)[,.]? {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?),?"
+            rf"{COND_PAT}?\s*(?:Todesdatum\b(?:[.,:] ?| )"
+            rf"(?P<deathdate>[^\n(,]+))?\s*[(,](?!.*Todesdatum)\s*(?P<deathloc>[^\n)]+)"
+        ),
+        (
+            rf"{AGE_PAT} (?P<label>[A-Za-z]+)[,.]?"
+            rf" {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?),?"
+            rf"{COND_PAT}?\s*"
+            r"(?:Todesdatum\b(?:[.,:] ?| )(?P<deathdate>[^\n(,]+))(?:\n|$)(?P<deathloc>never){0}"
+        ),
         rf"1 (?P<label>[A-Za-z]+){COND_PAT}? \((?P<age>\d+)\), (?P<deathloc>[^\n]+)\s*(?:\n|$)(?P<district>nope)?",
-        rf"1 (?P<label>[A-Za-z]+)\s*[,(]\s*(?P<age>\d+)s*[,)]\s*"
-        rf"{BEZ_PREFIX_PAT}(?P<district>[^\n,]+),{COND_PAT}?(?P<deathloc>[^\n]+)\s*(?:\n|$)",
-        rf"Todesfall im (?P<deathloc>[^\n,]+), {BEZ_PREFIX_PAT}(?P<district>[^\n,]+?),"
-        rf" {AGE_PAT} (?P<label>[A-Za-z]+){COND_PAT}?",
-        rf"{AGE_PAT} (?P<label>[A-Za-z]+){COND_PAT} {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?)"
-        rf"(?: im (?P<deathloc>[^\n]+))?(?:\n|$)",
-        rf"{AGE_PAT} (?P<label>[A-Za-z]+) {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?){COND_PAT}"
-        rf"(?: im (?P<deathloc>[^\n]+))?(?:\n|$)",
-        rf"1 (?P<label>[A-Za-z]+) {BEZ_PREFIX_PAT}(?P<district>[^\n,]+)\s*[,(]\s*(?P<age>\d+)s*[,)]{COND_PAT}?"
-        rf"\s*(?P<deathloc>[^\n]+)\s*(?:\n|$)",
+        (
+            rf"1 (?P<label>[A-Za-z]+)\s*[,(]\s*(?P<age>\d+)s*[,)]\s*"
+            rf"{BEZ_PREFIX_PAT}(?P<district>[^\n,]+),{COND_PAT}?(?P<deathloc>[^\n]+)\s*(?:\n|$)"
+        ),
+        (
+            rf"Todesfall im (?P<deathloc>[^\n,]+), {BEZ_PREFIX_PAT}(?P<district>[^\n,]+?),"
+            rf" {AGE_PAT} (?P<label>[A-Za-z]+){COND_PAT}?"
+        ),
+        (
+            rf"{AGE_PAT} (?P<label>[A-Za-z]+){COND_PAT} {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?)"
+            rf"(?: im (?P<deathloc>[^\n]+))?(?:\n|$)"
+        ),
+        (
+            rf"{AGE_PAT} (?P<label>[A-Za-z]+) {BEZ_PREFIX_PAT}?(?P<district>[^\n,]+?){COND_PAT}"
+            rf"(?: im (?P<deathloc>[^\n]+))?(?:\n|$)"
+        ),
+        (
+            rf"1 (?P<label>[A-Za-z]+) {BEZ_PREFIX_PAT}(?P<district>[^\n,]+)\s*[,(]\s*(?P<age>\d+)s*[,)]{COND_PAT}?"
+            rf"\s*(?P<deathloc>[^\n]+)\s*(?:\n|$)"
+        ),
     ]
 )
 
@@ -338,7 +348,7 @@ DEL_RE = re.compile(
 DEATH_START_RE = re.compile("Aktuelle Tode|Todesfälle im Zusammenhang mit C", re.IGNORECASE)
 
 
-def extractdeaths(ts: date, name: str, rtext: str, deathfile: "_writer") -> None:
+def extractdeaths(ts: date, name: str, rtext: str, deathfile: Writer) -> None:
     if name == "245261.htm":
         rtext = rtext.replace("26.11. Salzkammergut", "26.11. (Salzkammergut")
     elif name == "245594.htm":
@@ -393,10 +403,11 @@ def extractdeaths(ts: date, name: str, rtext: str, deathfile: "_writer") -> None
             )
         )
         if dt:
+            # Both are naive local times (Vienna), like everything parsed here
             if dt.year > ts.year:
-                dt = datetime(ts.year, dt.month, dt.day, tzinfo=tz_vie)
+                dt = dt.replace(year=ts.year)
             if dt > ts and dt.year == ts.year:
-                dt = datetime(ts.year - 1, dt.month, dt.day, tzinfo=tz_vie)
+                dt = dt.replace(year=ts.year - 1)
             if dt > ts:
                 raise ValueError(f"Future-dated death: {dt} in {m[0]} / {name} {ts}")
         if name == "243890.htm" and "wird noch bekannt gegeben" in m.group(0):

@@ -1,0 +1,67 @@
+{
+  "name": "covidat-tools",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "vscode",
+  // Runs on the host. Without this, a missing covidat-data only shows up as an
+  // obscure mount error (or, depending on the engine, as an empty directory).
+  "initializeCommand": "test -d ../covidat-data/data || { echo 'ERROR: covidat-data not found. Clone https://github.com/zeitferne/covidat-data next to covidat-tools.' >&2; exit 1; }",
+  "containerEnv": {
+    "UV_LINK_MODE": "copy",
+    // Absolute, unlike util.py's defaults, which only work from the repository
+    // root: Jupyter kernels run with notebooks/ as working directory.
+    "COVAT_DATA_ROOT": "/workspaces/covidat-data/data",
+    "COVAT_COLLECT_ROOT": "/workspaces/covidat-tools/tmpdata"
+  },
+  // Same sibling layout as on the host. Don't move this up to /workspace:
+  // covidat.export blanks out the repository's parent directory in the HTML it
+  // generates, and with "/" as parent that would hit every single slash.
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/covidat-tools,type=bind",
+  "workspaceFolder": "/workspaces/covidat-tools",
+  "mounts": [
+    // The whole repository, not just data/, so that git works in it. Writable,
+    // because dldata downloads into it.
+    "source=${localWorkspaceFolder}/../covidat-data,target=/workspaces/covidat-data,type=bind",
+    "source=covidat-tools-bashhistory,target=/commandhistory,type=volume",
+    // Named volume, not a bind mount of the host's real ~/.claude: gives the
+    // container its own persistent auth/settings/session-history store so
+    // login survives rebuilds, without exposing the host's actual Claude
+    // Code credentials or other projects' session data to the sandbox.
+    // You'll need to log in to Claude once inside this container.
+    "source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume",
+    // Named volume, not the host's .venv: venvs contain absolute paths, which
+    // differ between host and container. Has to be at .venv, since the
+    // strip-notebook-output git filter may be configured to run nbconvert from
+    // there.
+    "source=covidat-tools-venv-${devcontainerId},target=/workspaces/covidat-tools/.venv,type=volume",
+    // uv's wheel/download cache, kept out of the image so the postCreate
+    // `uv sync` after a rebuild reuses what it already fetched.
+    "source=covidat-tools-uvcache-${devcontainerId},target=/home/vscode/.cache/uv,type=volume"
+  ],
+  // The collect* scripts expect COVAT_COLLECT_ROOT to exist; it is not in git.
+  "postCreateCommand": "uv sync && mkdir -p tmpdata",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        // The base image has its own Python on PATH; point the extension at the
+        // project venv instead.
+        "python.defaultInterpreterPath": "/workspaces/covidat-tools/.venv/bin/python",
+        // Purple title bar (kdata's is reddish-orange, lookuplog's teal) so this
+        // window is distinguishable at a glance from a host VS Code window.
+        "workbench.colorCustomizations": {
+          "titleBar.activeBackground": "#6a3fa0",
+          "titleBar.activeForeground": "#ffffff",
+          "titleBar.inactiveBackground": "#4a2c70",
+          "titleBar.inactiveForeground": "#f0f0f0"
+        }
+      },
+      "extensions": [
+        "ms-python.python",
+        "ms-toolsai.jupyter",
+        "charliermarsh.ruff",
+        "Anthropic.claude-code"
+      ]
+    }
+  }
+}

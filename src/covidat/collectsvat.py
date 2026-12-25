@@ -39,7 +39,7 @@ def load_ks(pth: Path) -> pd.DataFrame:
         raise ValueError("Missing insurer")
     na_ids = ks["id"].map(pd.isna)
     if na_ids.any():
-        if na_ids.all() and len(ks) == 24:
+        if na_ids.all() and len(ks) == 24:  # noqa: PLR2004
             ks["id"] = np.arange(1, len(ks) + 1)
         else:
             raise ValueError("Missing id")
@@ -49,7 +49,9 @@ def load_ks(pth: Path) -> pd.DataFrame:
 
 def collect_ks() -> pd.DataFrame:
     svdir = util.DATAROOT / SVDIRNAME
-    ks = pd.concat([load_ks(pth) for pth in chain(svdir.glob("Mb_????.xls*"), svdir.glob("Monatsbericht_????.xlsx"))])
+    # Sort, since glob order is arbitrary and drop_duplicates below must keep the newest report's values.
+    pths = sorted(chain(svdir.glob("Mb_????.xls*"), svdir.glob("Monatsbericht_????.xlsx")))
+    ks = pd.concat([load_ks(pth) for pth in pths])
     ks.replace(
         {"insurer": "I n s g e s a m t|insgesamt|ASVG-Krankenkassen"},
         "Insgesamt",

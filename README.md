@@ -14,13 +14,37 @@
 Tooling (Python scripts) and Jupyter/IPython notebooks for use with
 [covidat-data](https://github.com/zeitferne/covidat-data).
 
-This project uses [hatch](https://hatch.pypa.io/) as packaging & build system.
+This project uses [uv](https://docs.astral.sh/uv/) for packaging & dependency
+management. `uv sync` installs everything into `.venv`.
 
 Refer to the daily update
 [GitHub action workflow definition](.github/workflows/update-data.yaml)
-for how to update & prepare the data. Use `hatch run notebooks:serve` to work
-interactively with the notebooks & edit them, (instead of
-the `python -m covidat.export` that the workflow uses).
+for how to update & prepare the data. Use `make serve` to work interactively with
+the notebooks & edit them, (instead of the `python -m covidat.export` that the
+workflow uses).
+
+### Dev container
+
+[`.devcontainer`](.devcontainer/devcontainer.json) provides an environment with
+all dependencies, uv and the `de_AT.UTF-8` locale that the notebooks need. It
+expects covidat-data to be cloned next to this repository and mounts it
+(writable) in the same relative location:
+
+```
+some-directory/
+├── covidat-data/
+└── covidat-tools/
+```
+
+`COVAT_DATA_ROOT` and `COVAT_COLLECT_ROOT` are already set. You can also open the
+notebooks directly in VS Code, using `.venv` as kernel. Generate the data they
+need first:
+
+```bash
+uv run collectshortage
+uv run collecthydro
+uv run collectsvat
+```
 
 ## Interesting scripts
 

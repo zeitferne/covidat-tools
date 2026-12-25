@@ -66,7 +66,7 @@ def collectwien(dirname: util.Openable, outname: util.Openable) -> None:
                 raise ValueError(f"No timestamp in {fname}")
             mdate = datetime.fromisoformat(mdate_match.group(1)).date().isoformat()
             try:
-                hospdata: dict[str, None | int]
+                hospdata: dict[str, int | None]
                 if mdate not in ("2023-01-03", "2023-01-10", "2022-10-22"):
                     hospdata = {
                         "HospCov": match_number(HOSP_N_C, fdata),

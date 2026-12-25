@@ -183,11 +183,10 @@ def cmp_dead(old: DayData, new: DayData) -> DiffData:
             len(bezmatch) > 1
             and bezmatch["AnzahlTot"].sum() == row.AnzahlTot
             and len(origdiff.loc[bezkey]) == 1  # sum match not enough (neg. N)
-            or len(bezmatch) == 1
-        ):
+        ) or len(bezmatch) == 1:
             diff.drop(row[0], inplace=True)
             for bezkeytail, loc, anztot in bezmatch[["Bezirk", "AnzahlTot"]].itertuples():
-                key = row.Index[:-1] + (loc,)
+                key = (*row.Index[:-1], loc)
                 if len(bezmatch) != 1:
                     row = row._replace(AnzahlTot=anztot)  # noqa: PLW2901
                 diff.loc[key] = row[1:]
@@ -242,7 +241,7 @@ class CorrInfo:
     maxdate: pd.Timestamp
 
     @staticmethod
-    def merge(c1: "CorrInfo", c2: "CorrInfo") -> "CorrInfo":
+    def merge(c1: CorrInfo, c2: CorrInfo) -> CorrInfo:
         if c1.n_corr == 0:
             return c2
         if c2.n_corr == 0:
@@ -480,8 +479,10 @@ def format_dead_tweets(diff: DiffData, *, silent_intraday: bool) -> list[str]:
         if silent_intraday and diff.is_intraday:
             return []
         return [
-            f"Mit Datenstand {datestamp} wurden seit der letzten Meldung"
-            f" keine Änderungen bei #Covid19at-Todesfällen erfasst.\n\n{epilog}"
+            (
+                f"Mit Datenstand {datestamp} wurden seit der letzten Meldung"
+                f" keine Änderungen bei #Covid19at-Todesfällen erfasst.\n\n{epilog}"
+            )
         ]
     rows = rows_raw.strip().split("\n")
 
@@ -562,7 +563,7 @@ def run_test(last_n: int) -> None:
             i += 1
             print(f"run_bot({botio.persisted_state}, {path})", flush=True)
             run_bot(botio, path)
-        except (FileNotFoundError, KeyError):
+        except FileNotFoundError, KeyError:
             traceback.print_exc()
             input("...")
     print("Processed", i, "files in", COLLECTROOT)

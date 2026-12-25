@@ -56,7 +56,7 @@ def collectshortage(dirname: util.Openable, outname: util.Openable) -> None:
                 raise ValueError(f"Error in {fname}: {e}") from e
 
 
-def norm_name(name: "pd.Series[str]") -> "pd.Series[str]":
+def norm_name(name: pd.Series[str]) -> pd.Series[str]:
     return (
         name.replace(r"\b(\d|,)+\b", "0", regex=True)
         .replace(r"\b\d+([mg])", r"0 \1", regex=True)
@@ -69,7 +69,14 @@ def norm_name(name: "pd.Series[str]") -> "pd.Series[str]":
 def load_azr() -> pd.DataFrame:
     cachefile = util.COLLECTROOT / "medshort/ASP-Register.csv"
     try:
-        azr = pd.read_csv(cachefile, usecols=["Zulassungsnummer", "Name", "Verwendung", ])
+        azr = pd.read_csv(
+            cachefile,
+            usecols=[
+                "Zulassungsnummer",
+                "Name",
+                "Verwendung",
+            ],
+        )
     except FileNotFoundError:
         logger.info("Regenerating ASP-Register cache...")
         srcs = []
@@ -89,7 +96,7 @@ def load_azr() -> pd.DataFrame:
     return pd.concat([azr, azr0, azr_m]).reset_index(drop=True)
 
 
-def agg_status(s: "pd.Series[str]") -> str:
+def agg_status(s: pd.Series[str]) -> str:
     return (
         "verfügbar"
         if (s == "verfügbar").all()
@@ -148,7 +155,7 @@ def load_veasp_xml(fname: util.Openable, azr: pd.DataFrame, *, only_statagg: boo
         }
         if not only_statagg:
 
-            def to_dt(s: "pd.Series[str]") -> "pd.Series[pd.Timestamp]":
+            def to_dt(s: pd.Series[str]) -> pd.Series[pd.Timestamp]:
                 s = s.str.replace("(?:0204|0024)-", "2024-", regex=True)
                 s = s.str.replace("(?:0206)-", "2026-", regex=True)
                 s = s.str.replace("(?:0207)-", "2027-", regex=True)
@@ -170,7 +177,7 @@ def load_veasp_xml(fname: util.Openable, azr: pd.DataFrame, *, only_statagg: boo
         raise ValueError(f"{fname}: Bad status: {veasp['Status'].unique()}") from None
 
 
-def processfile(dts: set[date], fname: Path, azr: pd.DataFrame, writer: "csv.DictWriter[str]") -> None:
+def processfile(dts: set[date], fname: Path, azr: pd.DataFrame, writer: csv.DictWriter[str]) -> None:
     fdate = datetime.strptime(fname.stem.split("_", 1)[1].split(".", 1)[0], "%Y%m%d_%H%M%S").replace(tzinfo=UTC).date()
     if fdate in dts:
         return
@@ -247,11 +254,10 @@ def collectshortage_ex(dirname: util.Openable, outname: util.Openable) -> None:
         )
         writer.writeheader()
         searchpath = Path(dirname)
-        for fname in sorted(
-            itertools.chain(
-                searchpath.glob("VertriebseinschraenkungenASP_*_*.xml"),
-                searchpath.glob("Vertriebseinschraenkungen_*_*.xlsx"),
-            )
+        # Only the first file for a date is used: Prefer XML. Don't sort both together, as Path order is OS-dependent.
+        for fname in itertools.chain(
+            sorted(searchpath.glob("VertriebseinschraenkungenASP_*_*.xml")),
+            sorted(searchpath.glob("Vertriebseinschraenkungen_*_*.xlsx")),
         ):
             try:
                 processfile(dts, fname, azr, writer)

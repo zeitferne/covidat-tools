@@ -1,13 +1,13 @@
 [build-system]
-requires = ["hatchling>=1.29.0"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
 
 [project]
 name = "covidat"
-dynamic = ["version"]
+version = "0.0.0"
 description = 'Tooling for covidat-data'
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = "Apache-2.0"
 keywords = []
 authors = [
@@ -16,7 +16,7 @@ authors = [
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: Implementation :: CPython",
 ]
 dependencies = [
@@ -30,16 +30,6 @@ dependencies = [
   "odfpy"
 ]
 
-[project.optional-dependencies]
-notebooks = [
-  "colorcet",
-  "matplotlib",
-  "seaborn",
-  "scipy",
-  "jupyterlab",
-  "nbconvert"
-]
-
 [project.scripts]
 dldata = "covidat.dldata:main"
 collectshortage = "covidat.collectshortage:main"
@@ -51,83 +41,38 @@ Documentation = "https://github.com/zeitferne/covidat-tools#readme"
 Issues = "https://github.com/zeitferne/covidat-tools/issues"
 Source = "https://github.com/zeitferne/covidat-tools"
 
-[tool.hatch.env]
-requires = ["hatch-pip-compile>=1.11.6"]
-
-[tool.hatch.version]
-path = "src/covidat/__about__.py"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/covidat"]
-
-[tool.hatch.envs.default]
-pip-compile-resolver = "uv"
-pip-compile-installer = "uv"
-installer = "uv"
-type = "pip-compile"
-dependencies = [
-  "coverage[toml]>=6.5",
-  "pytest",
+[dependency-groups]
+dev = [
+  "mypy>=2.4.1",
+  "pandas-stubs<3",
+  "ruff>=0.17.7",
+  "types-dateparser",
+  "types-seaborn>=0.13.2.20261217",
+]
+notebooks = [
+  "colorcet",
+  "matplotlib",
+  "seaborn",
+  "scipy",
+  "jupyterlab",
+  "nbconvert",
 ]
 
-[tool.hatch.envs.default.scripts]
-test = "pytest {args:tests}"
-test-cov = "coverage run -m pytest {args:tests}"
-cov-report = [
-  "- coverage combine",
-  "coverage report",
-]
-cov = [
-  "test-cov",
-  "cov-report",
-]
+[tool.uv]
+# Cooldown: don't lock releases that are too new for problems (e.g. a compromised
+# package) to have been noticed. For an urgent fix, use exclude-newer-package.
+exclude-newer = "8 days"
+default-groups = ["dev", "notebooks"]
 
-[tool.hatch.envs.notebooks]
-pip-compile-resolver = "uv"
-pip-compile-installer = "uv"
-installer = "uv"
-type = "pip-compile"
-pip-compile-constraint = "default"
-template = "notebooks"
-features = ["notebooks"]
-
-[tool.hatch.envs.notebooks.scripts]
-serve = "jupyter lab notebooks/monitoring.ipynb"
-
-[tool.hatch.envs.lint]
-detached = true
-pip-compile-resolver = "uv"
-pip-compile-installer = "uv"
-installer = "uv"
-type = "pip-compile"
-dependencies = [
-  "mypy>=1.0.0",
-  "ruff>=0.0.243",
-]
-[tool.hatch.envs.lint.scripts]
-typing = "mypy --install-types --non-interactive  {args:--strict src}"
-style = [
-  "ruff {args:.}",
-  "black --check --diff {args:.}",
-]
-fmt = [
-  "black {args:.}",
-  "ruff --fix {args:.}",
-  "black {args:.}",
-]
-all = [
-  "style",
-  "typing",
-]
-
-[tool.black]
-target-version = ["py311"]
-line-length = 120
-skip-string-normalization = true
+[tool.mypy]
+# These have no annotations and no stubs, but calling them is fine
+untyped_calls_exclude = ["IPython", "matplotlib.dates"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py314"
 line-length = 120
+
+[tool.ruff.lint]
 select = [
   "A",
   "ARG",
@@ -171,7 +116,7 @@ ignore = [
   # Ignore checks for possible passwords
   "S105", "S106", "S107",
   # Ignore complexity
-  "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+  "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",
 
   "PD002",   # inplace=True is OK
   "PD010",   # pandas-use-of-dot-pivot-or-unstack
@@ -189,34 +134,21 @@ unfixable = [
   #"F401",   # Don't touch unused imports
 ]
 
-[tool.ruff.isort]
+# Used on purpose in displayed text: figure dash, minus sign, multiplication sign
+allowed-confusables = ["‒", "−", "×"]
+
+[tool.ruff.lint.isort]
 known-first-party = ["covidat"]
 
-[tool.ruff.flake8-tidy-imports]
+[tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
-[tool.ruff.per-file-ignores]
+[tool.ruff.lint.per-file-ignores]
 # Tests can use magic values, assertions, and relative imports
 "tests/**/*" = ["PLR2004", "S101", "TID252"]
+# Notebooks are full of plot parameters, thresholds, ages, etc.
+# The locale and time zone must be set before some of the imports
+"notebooks/**/*" = ["PLR2004", "E402"]
 
-[tool.ruff.flake8-builtins]
+[tool.ruff.lint.flake8-builtins]
 builtins-ignorelist = ["format"]
-
-[tool.coverage.run]
-source_pkgs = ["covidat", "tests"]
-branch = true
-parallel = true
-omit = [
-  "src/covidat/__about__.py",
-]
-
-[tool.coverage.paths]
-covidat = ["src/covidat", "*/covidat/src/covidat"]
-tests = ["tests", "*/covidat/tests"]
-
-[tool.coverage.report]
-exclude_lines = [
-  "no cov",
-  "if __name__ == .__main__.:",
-  "if TYPE_CHECKING:",
-]

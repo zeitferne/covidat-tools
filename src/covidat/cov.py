@@ -13,7 +13,6 @@ from typing import Any
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
-import matplotlib as mpl
 import matplotlib.axis
 import matplotlib.colors
 import matplotlib.dates
@@ -31,10 +30,7 @@ from .util import COLLECTROOT, DATAROOT
 logger = logging.getLogger(__name__)
 
 un_cmap = "cet_rainbow4"
-un_cmap_r = "cet_rainbow4_r"
 un_l_cmap = "YlOrRd"
-un_l_cmap_r = "YlOrRd_r"
-div_cmap = "icefire"
 div_l_cmap = "RdYlBu_r"
 
 
@@ -371,54 +367,6 @@ def plt_mdiff(
     return fig, axs
 
 
-# https://github.com/mwaskom/seaborn/blob/091f4c0e4f3580a8060de5596fa64c1ff9454dc5/seaborn/matrix.py#L192-L247
-def adjust_cmap(plot_data, cmap=None, vmin=None, vmax=None, center=None, robust=False):
-    """Use some heuristics to set good defaults for colorbar and range."""
-
-    calc_data = plot_data.astype(float)  # Mask support removed
-    if vmin is None:
-        vmin = np.nanpercentile(calc_data, 2) if robust else np.nanmin(calc_data)
-    if vmax is None:
-        vmax = np.nanpercentile(calc_data, 98) if robust else np.nanmax(calc_data)
-    # print("range:", (vmin, vmax))
-    # Choose default colormaps if not provided
-    if cmap is None:
-        cmap = sns.color_palette(un_cmap, as_cmap=True) if center is None else sns.color_palette(div_cmap, as_cmap=True)
-    elif isinstance(cmap, str):
-        cmap = plt.get_cmap(cmap)
-    elif isinstance(cmap, list):
-        cmap = matplotlib.colors.ListedColormap(cmap)
-
-    # Recenter a divergent colormap
-    if center is not None:
-        # Copy bad values
-        # in mpl<3.2 only masked values are honored with "bad" color spec
-        # (see https://github.com/matplotlib/matplotlib/pull/14257)
-        bad = cmap(np.ma.masked_invalid([np.nan]))[0]
-
-        # under/over values are set for sure when cmap extremes
-        # do not map to the same color as +-inf
-        under = cmap(-np.inf)
-        over = cmap(np.inf)
-        under_set = under != cmap(0)
-        over_set = over != cmap(cmap.N - 1)
-
-        normlize = mpl.colors.TwoSlopeNorm(vmin=vmin, vmax=vmax, vcenter=center)
-        # cmin, ccenter, cmax = normlize([vmin, center, vmax])
-        # print("crange:", (cmin, center, cmax))
-        ncolors = int(max(256, (vmax - center) / (center - vmin) * 256))
-        # print("nc", ncolors)
-        cc = normlize(np.linspace(vmin, vmax, ncolors))
-        # print(cmap)
-        cmap = mpl.colors.ListedColormap(cmap(cc))
-        cmap.set_bad(bad)
-        if under_set:
-            cmap.set_under(under)
-        if over_set:
-            cmap.set_over(over)
-    return cmap
-
-
 Bundesland = pd.CategoricalDtype(
     categories=[
         # Sonderkategorie
@@ -684,29 +632,8 @@ def load_day(
             return typing.cast(pd.DataFrame, pd.read_csv(dayfile, sep=";", **(csv_args or {})))
 
 
-def simplify_agedata(ad: pd.DataFrame) -> pd.DataFrame:
-    ad = ad.groupby(["Bundesland", "Altersgruppe", "Datum"]).sum(min_count=1)
-    ad["AnzAktiv_i"] = ad["AnzAktiv"] / ad["AnzEinwohner"]
-    ad["Anz_di"] = ad["Anz_d"] / ad["AnzEinwohner"]
-    ad["Anz_di7"] = ad["Anz_di"].rolling(7).mean()
-    ad["Anz_dI7"] = ad["Anz_di7"] * 100_000
-    ad["AnzAktiv_i7"] = ad["AnzAktiv_i"].rolling(7).mean()
-    ad["AnzAktiv_i14"] = ad["AnzAktiv_i"].rolling(14).mean()
-    ad[["AnzAktiv_I7", "AnzAktiv_I14"]] = ad[["AnzAktiv_i7", "AnzAktiv_i14"]] * 100_000
-    for i, level in enumerate(ad.index.levels):
-        ad["_" + level.name] = ad.index.get_level_values(i)
-
-    return ad
-
-
 def parseutc_at(col, format=AGES_TIME_FMT):
     return pd.to_datetime(col, utc=True, format=format).dt.tz_convert("Europe/Vienna")
-
-
-def set_week_labels(fig: plt.Figure, ax: plt.Axes):
-    ax.xaxis.set_major_locator(matplotlib.dates.WeekdayLocator(byweekday=matplotlib.dates.MO, interval=1))
-    ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("KW%W"))
-    fig.autofmt_xdate()
 
 
 @contextmanager
@@ -1065,10 +992,6 @@ def load_faelle(daydate: date | None = None, bev: pd.Series | None = None) -> pd
     return faelle
 
 
-def load_faelle_at(daydate: date | None = None) -> pd.DataFrame:
-    return load_faelle(daydate).query("Bundesland == 'Österreich'")
-
-
 bglinestyle_nc = {"zorder": -1, "linewidth": 0.7}
 bglinestyle = dict(color="grey", **bglinestyle_nc)
 
@@ -1081,44 +1004,6 @@ def plot_with_hline(ds: pd.DataFrame, ax: plt.Axes, col: str, color: str, label:
     if len(valy) > 0:
         ax.axhline(y=valy.iloc[-1], linestyle="--", **ls)
 
-
-NOTABLE_DATES = {
-    date(2020, 3, 16): (0, True, "LD 1"),
-    date(2020, 4, 14): (0, False, "LD 1 Ende"),
-    date(2020, 5, 1): (1, False, "Lockerungs-VO"),
-    # Schulöffnung siehe
-    # https://www.bmbwf.gv.at/Themen/schule/beratung/corona/corona_info/corona_etappenplan.html
-    date(2020, 5, 4): (3, False, "Schulöffnung: Abschlusskl."),
-    date(2020, 5, 15): (0, False, "Gastroöffnung"),
-    date(2020, 5, 18): (2, False, "Schulöffnung: Unterst."),
-    date(2020, 6, 3): (3, False, "Schulöffnung voll"),
-    date(2020, 6, 15): (2, False, "Lockerung MNS, Gastro"),
-    date(2020, 7, 1): (1, False, "Lockerung Sport, Event, MNS"),
-    date(2020, 7, 11): (0, True, "Sommerferien"),
-    date(2020, 7, 24): (2, True, "MNS neu"),
-    date(2020, 9, 4): (0, False, "Sommerferien Ende"),
-    date(2020, 9, 14): (2, True, "MNS Verschärfung"),
-    date(2020, 9, 21): (2, True, "Eventbeschränkungen"),
-    date(2020, 10, 25): (2, True, "Gastrobeschränkung"),
-    date(2020, 11, 3): (0, True, "Gastroschließung, Ausgangsbeschränkung"),
-    date(2020, 11, 17): (1, True, "Handels- & Schulschließung"),
-    date(2020, 12, 7): (1, False, "Handels- & tw. Schulöffnung"),
-    date(2020, 12, 26): (1, True, "Handels- & Schulschließung 2"),
-    date(2021, 1, 25): (2, True, "FFP2"),
-    date(2021, 2, 7): (2, False, "Schulöffnung"),
-    date(2021, 2, 8): (0, False, "Handelsöffnung, Ende Kontaktbesch."),
-    date(2021, 2, 12): (2, True, "Ausreisetest Tirol"),
-    date(2021, 3, 10): (2, False, "Ausreisetest Tirol Ende"),
-    date(2021, 3, 15): (2, False, "Öffnung Sport + Vorarlberg"),
-    date(2021, 4, 1): (0, True, "Handels- & Schulschließung Ost"),
-    date(2021, 4, 12): (2, False, "Tw. Schulöffung Ost"),
-    date(2021, 5, 2): (1, False, "Handels- & Schulöffnung Ost"),
-    date(2021, 5, 19): (0, False, "Gastroöffnung + 3G"),
-    date(2021, 6, 10): (2, False, "Lockerung Events"),
-    date(2021, 7, 1): (0, False, "Nachtgastroöffnung, Lockerungen"),
-    date(2021, 7, 22): (2, True, "Nachtgastro: 2G"),
-    date(2021, 9, 6): (0, False, "Sommerferien Ende"),
-}
 
 BEZ_GKZ_GEO_ORDER = (
     802,
@@ -1347,12 +1232,6 @@ def plot_detail_ax(faelle: pd.DataFrame, ax: plt.Axes):
     # print(faelle)
     # print(ax.get_ylim())
 
-    # important_dates = {dt: desc for dt, desc in NOTABLE_DATES.items() if desc[0] <= 0}
-    # for dt, desc in important_dates.items():
-    #     _, tightening, note = desc
-    #     ax.axvline(x=dt, zorder=-1, linestyle=":", color="r" if tightening else "green")
-    #     ax.text(dt, ymax, note,  fontsize=4) #rotation=45, verticalalignment="top")
-
     ax2.get_yaxis().set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
 
     prop = {"size": 10}
@@ -1412,19 +1291,6 @@ BUNDESLAND_BY_ID = {
     9: "Wien",
     10: "Österreich",
 }
-
-
-def load_wahl():
-    ws = typing.cast(
-        pd.DataFrame,
-        pd.read_csv("wahl_20191007_163653.csv", sep=";", encoding="cp1252"),
-    )
-    ws.drop(columns=ws.columns[-1], inplace=True)
-    ws.rename(columns={ws.columns[0]: "GebietID"}, inplace=True)
-    ws["GebietID"] = ws["GebietID"].str.lstrip("G")
-    ws.set_index("GebietID", inplace=True)
-
-    return ws
 
 
 def filterlatest(ds: pd.DataFrame, x="Datum") -> pd.DataFrame:
@@ -1846,7 +1712,6 @@ def plt_cat_dists(
 
 DS_AGES = "AGES"
 DS_BMG = "BMSGPK"
-DS_STAT = "statistik.at"
 DS_BOTH = f"{DS_AGES}, {DS_BMG}"
 
 

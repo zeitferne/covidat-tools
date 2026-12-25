@@ -16,6 +16,16 @@ logger = logging.getLogger(__name__)
 
 DIAGNOSES = ["COVID", "Influenza", "RSV", "Pneumokokken", "Sonstige"]
 
+# First reports in which diagnoses are grouped differently, and the affected columns. All weeks are changed, not only
+# new ones, so older reports are not comparable. See the changelog at https://sari-dashboard.at/en/opendata
+_DEFINITION_CHANGES = [
+    # Pneumokokken were part of Sonstige
+    (pd.Timestamp("2025-04-08", tz="UTC"), {"Pneumokokken", "Sonstige"}),
+    # J09 (zoonotic or pandemic influenza) was part of Sonstige. Changed in February with v202602, but we used v202307
+    # until June.
+    (pd.Timestamp("2026-06-30", tz="UTC"), {"Influenza", "Sonstige"}),
+]
+
 _REN_COMMON = {
     "STATION": "Station",
     "AUFNAHMEN": "Aufnahmen",
@@ -101,6 +111,11 @@ def load_by_patient() -> pd.DataFrame:
         "alle",
         {k: "sum" if k not in ("AnzEinwohner", "Altersgruppe") else "first" for k in sari.columns},
     ).reset_index("Station", drop=True)
+
+
+def definition_changes(column: str) -> list[pd.Timestamp]:
+    """Get when the definition of the column (or of any in a sum like "COVID+Influenza") changed, for `calc_esti`."""
+    return [date for date, affected in _DEFINITION_CHANGES if affected.intersection(column.split("+"))]
 
 
 def last_report_date(hist: pd.DataFrame) -> pd.Timestamp:

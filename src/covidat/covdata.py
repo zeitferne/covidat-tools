@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -56,7 +57,14 @@ class EstiInfo:
     esti_len: int
 
 
-def calc_esti(sariat_s: pd.Series, *, local_esti: bool = False) -> EstiInfo:
+def calc_esti(
+    sariat_s: pd.Series, *, local_esti: bool = False, definition_changes: Sequence[pd.Timestamp] = ()
+) -> EstiInfo:
+    """Calculate by which factors reported values still change, depending on their age.
+
+    `definition_changes` are the times since when reports use a different definition, also for older weeks. Reports are
+    only compared with others that use the same one. This does not apply to `local_esti`.
+    """
     # display(sariat)
     pltcol = sariat_s.name
     sariat = sariat_s.to_frame()
@@ -68,10 +76,16 @@ def calc_esti(sariat_s: pd.Series, *, local_esti: bool = False) -> EstiInfo:
     # sariat["weekno"] = (sariat.index.get_level_values("Datum") - sariat.index.unique("Datum").min()) // timedelta(7)
     sariat["i_age"] = cast("pd.Series[pd.Timedelta]", sariat["age"]) // timedelta(7)
 
+    fdates = sariat.index.get_level_values("FileDate")
+    sariat["definition"] = sum((fdates >= date).astype(int) for date in definition_changes)
+
     min_prev_val_for_esti = 15
+    is_last = fdates == pd.Series(fdates, index=sariat.index).groupby(sariat["definition"]).transform("max")
     sariat_last = (
-        sariat.xs(sariat.index.unique("FileDate").max(), level="FileDate")
-        .query("i_age >= 10")[pltcol]
+        sariat.loc[is_last]
+        .query("i_age >= 10")
+        .set_index("definition", append=True)[pltcol]
+        .droplevel("FileDate")
         .loc[lambda v: v > min_prev_val_for_esti]
     )
 
@@ -79,12 +93,12 @@ def calc_esti(sariat_s: pd.Series, *, local_esti: bool = False) -> EstiInfo:
 
     sariat = pd.merge_asof(
         sariat,
-        sariat[pltcol].rename("prev_report"),
+        sariat[[pltcol, "definition"]].rename(columns={pltcol: "prev_report"}),
         on="FileDate",
-        by="Datum",
+        by=["Datum", "definition"],
         allow_exact_matches=False,
     )
-    sariat = sariat.merge(sariat_last.rename("last_report"), on="Datum", how="left")
+    sariat = sariat.merge(sariat_last.rename("last_report"), on=["Datum", "definition"], how="left")
     sariat.set_index(["i_age", "Datum"], inplace=True, verify_integrity=True)
     # breakpoint()
     # display(sariat)

@@ -1,12 +1,13 @@
-"""Compare what would have been estimated from past SARI reports with the newest report.
+"""Compare what would have been estimated from past SARI reports with the values that were reported later.
 
 Needs the real data in `COVAT_DATA_ROOT`, so this is not run by pytest. Use `make backtest`.
 
-The values from the newest report are treated as final. So if a diagnosis was redefined in the meantime, estimates
-from before that look wrong, even if they were right by the old definition.
+The values from the newest report are treated as final, or if a diagnosis was redefined in the meantime, those from the
+last report before that.
 """
 
 import argparse
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
@@ -16,7 +17,7 @@ from covidat.covdata import calc_esti
 
 COLUMNS = ["Aufnahmen", *sari.DIAGNOSES]
 MIN_FINAL = 30  # Relative errors of smaller values are mostly noise
-MIN_AGE_OF_REPORT = 10  # Weeks until the values are regarded as final
+MIN_AGE_OF_FINAL = 10  # Weeks until the values are regarded as final
 MIN_HISTORY = 60  # Reports needed before the first estimate, more than a year
 
 
@@ -24,16 +25,18 @@ def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
     """Estimate from each report, using only that and older ones."""
     data = hist[COLUMNS].groupby(["FileDate", "Datum"]).sum()
     fdates = data.index.unique("FileDate").sort_values()
-    final = data.loc[fdates[-1]]
     results = []
-    for fdate in fdates[MIN_HISTORY:-MIN_AGE_OF_REPORT]:
+    for fdate in fdates[MIN_HISTORY:-1]:
         known = sari.limit_dates(data.loc[:fdate], days=sari_plots.NDAYS_YEAR)
         for col in COLUMNS:
-            esti = calc_esti(known[col])
+            changes = sari.definition_changes(col)
+            final = data[col].xs(max(fd for fd in fdates if not any(fdate < c <= fd for c in changes)))
+            final = final[final.index <= final.index.max() - timedelta(7 * MIN_AGE_OF_FINAL)]
+            esti = calc_esti(known[col], definition_changes=changes)
             last = sari_plots._last_values(esti, col)
             result = pd.DataFrame({"reported": last}).join(esti.change_compl[["min", "median", "max"]], on="i_age")
             result = result.reset_index().loc[lambda df: df["i_age"] <= max_age]
-            results.append(result.assign(diagnosis=col, final=result["Datum"].map(final[col])))
+            results.append(result.assign(diagnosis=col, final=result["Datum"].map(final)))
     return pd.concat(results, ignore_index=True).loc[lambda df: df["final"] >= MIN_FINAL]
 
 

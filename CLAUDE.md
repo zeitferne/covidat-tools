@@ -14,7 +14,7 @@ their last versions are still published in the `gh-pages` branch. Do not delete 
 - `uv run pytest` must pass. It only covers the SARI estimation so far, with synthetic
   data. For other refactorings, compare the output before and after the change.
 - Known bugs have tests marked as `xfail`. Remove the mark when fixing them.
-- `make backtest` compares past SARI estimates with the newest report. Run it before and
+- `make backtest` compares past SARI estimates with later reports. Run it before and
   after changing the estimation. It needs `covidat-data`.
 
 ## Ruff conventions

@@ -16,7 +16,7 @@ from matplotlib.axes import Axes
 
 from . import cov
 from .covdata import EstiInfo, add_sum_rows, calc_esti, sum_rows
-from .sari import DIAGNOSES, limit_dates, stamp
+from .sari import DIAGNOSES, definition_changes, limit_dates, stamp
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
 NDAYS_YEAR = 380
@@ -59,7 +59,11 @@ def plt_admissions(
     if not estimate or not showsum or not bigsum:
         return
 
-    esti = calc_esti(sari.xs(sumname, level=splitcol)[pltcol], local_esti=show_older_estimates)
+    esti = calc_esti(
+        sari.xs(sumname, level=splitcol)[pltcol],
+        local_esti=show_older_estimates,
+        definition_changes=definition_changes(pltcol),
+    )
     _plt_sum_estimate(esti, place, pltcol, name, standstr, show_older_estimates=show_older_estimates)
     _plt_correction_factors(esti, place, name)
     last = _last_values(esti, pltcol)
@@ -97,7 +101,7 @@ def _plt_admissions_grid(
     border = matplotlib.dates.date2num(sari.index.get_level_values("Datum")[-1]) - 7 * 2 - 3.5
     for ax, (_bl, sari0) in zip(axs.flat, sari.groupby(splitcol, sort=False), strict=False):
         if estimate:
-            esti = calc_esti(sari0[pltcol])
+            esti = calc_esti(sari0[pltcol], definition_changes=definition_changes(pltcol))
             last = _last_values(esti, pltcol).iloc[: esti.esti_len]
             # display(pltcol, _bl, last, esti.change_agg_inner_cum)
             ax.fill_between(
@@ -363,7 +367,7 @@ def plt_by_diagnosis(
     diags = [d for d in DIAGNOSES if include_others or d != "Sonstige"]
     sariat = sariat[diags].groupby(["FileDate", "Datum"]).sum()
     ttl = f"{state or 'Österreich'}: SARI-Krankenhaus-Aufnahmen je Diagnose"
-    _plt_estimated_lines(sariat, ttl, stamp(hist), log=log, cum=cum)
+    _plt_estimated_lines(sariat, ttl, stamp(hist), {d: definition_changes(d) for d in diags}, log=log, cum=cum)
 
 
 def plt_by_state(
@@ -380,26 +384,31 @@ def plt_by_state(
         limit_dates(hist)[diags].groupby(["Bundesland", "FileDate", "Datum"]).sum().sum(axis=1).unstack("Bundesland")
     )
     ttl = f"{diagnosis + '-' if diagnosis else ''}SARI-Krankenhaus-Aufnahmen je Bundesland"
-    _plt_estimated_lines(sariat, ttl, stamp(hist), log=log, cum=cum, population=population)
+    changes = dict.fromkeys(sariat.columns, definition_changes(diagnosis or "Aufnahmen"))
+    _plt_estimated_lines(sariat, ttl, stamp(hist), changes, log=log, cum=cum, population=population)
 
 
 def _plt_estimated_lines(
     sariat: pd.DataFrame,
     ttl: str,
     standstr: str,
+    changes: dict[str, list[pd.Timestamp]],
     *,
     log: bool,
     cum: bool,
     population: pd.Series[float] | None = None,
 ) -> None:
-    """Plot one line per column. If `population` is given, the columns must be states."""
+    """Plot one line per column. If `population` is given, the columns must be states.
+
+    `changes` are the `definition_changes` of each column.
+    """
     fig, ax = plt.subplots(layout="constrained")
     if log:
         cov.set_logscale(ax)
     ymax = 10.0
     for cname in sariat.columns:
         # print(f"{cname=}")
-        esti = calc_esti(sariat[cname])
+        esti = calc_esti(sariat[cname], definition_changes=changes[cname])
         last = _last_values(esti, cname)
         if population is not None:
             bev = population.xs(cname, level="Bundesland").droplevel("BundeslandID")

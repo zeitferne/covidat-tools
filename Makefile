@@ -9,7 +9,7 @@ help:
 	@echo "  lint       ruff check + ruff format --check"
 	@echo "  typecheck  mypy --strict"
 	@echo "  test       pytest"
-	@echo "  backtest   compare past SARI estimates with the newest report, needs covidat-data"
+	@echo "  backtest   compare past SARI estimates with later reports, needs covidat-data"
 	@echo "  check      lint + typecheck + test"
 	@echo "  update     upgrade all locked dependencies"
 

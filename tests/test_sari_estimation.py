@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 from matplotlib.axes import Axes
 
-from covidat import sari_plots
+from covidat import sari, sari_plots
 from covidat.covdata import EstiInfo, calc_esti
 
 N_WEEKS = 40
@@ -139,10 +139,8 @@ def test_first_reported_as_zero() -> None:
     assert np.isfinite(esti.change_compl).all(axis=None)
 
 
-@pytest.mark.xfail(strict=True, reason="Reports with different definitions are compared")
 def test_changed_definition_of_influenza() -> None:
-    """Uses the real name and date, as the fix may depend on them."""
-    changed = pd.Timestamp("2026-06-30", tz="UTC")
+    (changed,) = sari.definition_changes("Influenza")
 
     def adjust(fdate: pd.Timestamp, _week: pd.Timestamp, value: int) -> int:
         return value if fdate >= changed else value * 4 // 5
@@ -151,11 +149,19 @@ def test_changed_definition_of_influenza() -> None:
     assert (reports.index.unique("FileDate") < changed).sum() > MAX_ESTI_AGE
     assert (reports.index.unique("FileDate") >= changed).sum() > MAX_ESTI_AGE
 
-    esti = calc_esti(reports)
+    esti = calc_esti(reports, definition_changes=[changed])
 
     estimate = newest_estimate(esti, "Influenza")
     assert estimate.tolist() == pytest.approx(FINALS[estimate.index].tolist())
-    assert esti.change_compl["max"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+    for stat in ("min", "max"):
+        assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+        assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
+
+
+def test_definition_changes_of_sums() -> None:
+    assert sari.definition_changes("Aufnahmen") == []
+    assert sari.definition_changes("COVID+Influenza") == sari.definition_changes("Influenza")
+    assert len(sari.definition_changes("Sonstige")) == 2
 
 
 def test_small_values_only_have_fallback_factors() -> None:

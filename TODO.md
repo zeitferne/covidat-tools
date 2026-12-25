@@ -5,12 +5,6 @@ Known issues that are not fixed yet.
 - [ ] **Failed downloads go unnoticed:** `dldata` only logs them, so the update workflow
       still succeeds. The Vienna wastewater URLs returned 404 until they were replaced in
       December 2026, with the last new data from 2026-05-28.
-- [ ] **SARI Influenza estimates are too high, probably by about 20%:** `v202602` counts the
-      diagnosis J09 as Influenza instead of "Sonstige", see the changelog at
-      <https://sari-dashboard.at/en/opendata>. We have used it since the report of 2026-06-30.
-      `calc_esti` compares older reports with values from after that, so its factors stay at
-      about 1.19 even for old weeks, and most of the line is drawn as preliminary. Reports
-      should only be compared with others that use the same definition.
 - [ ] **SARI admissions by state count some patients twice:** Without `diagnosis`,
       `plt_by_state` adds up the diagnoses instead of using `Aufnahmen`. The sum is 2% higher
       on average, up to 7% in winter.

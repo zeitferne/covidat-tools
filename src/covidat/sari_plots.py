@@ -71,7 +71,7 @@ def plt_admissions(
     _plt_correction_factors(esti, place, name)
     last = _last_values(esti, pltcol)
     _plt_growth(
-        last.mul(esti.change_compl["median"], fill_value=1).reset_index("i_age", drop=True).sort_index(),
+        _apply_factors(last, esti.change_compl["median"], esti).reset_index("i_age", drop=True).sort_index(),
         f"Österreich: Geschätzte SARI-{name}",
         standstr,
     )
@@ -81,6 +81,13 @@ def plt_admissions(
 def _last_values(esti: EstiInfo, col: str) -> pd.Series[float]:
     single = esti.change_single
     return cast("pd.Series[float]", single.loc[single["FileDate"] == single["FileDate"].max(), col])
+
+
+def _apply_factors(last: pd.Series[float], factors: pd.Series[float], esti: EstiInfo) -> pd.Series[float]:
+    """Correct the values. Old weeks without a factor are regarded as final, new ones become nan."""
+    ages = last.index.get_level_values("i_age")
+    by_age = factors.reindex(ages)
+    return last * by_age.where(by_age.notna() | (ages <= esti.esti_len), 1).to_numpy()
 
 
 def _plt_admissions_grid(
@@ -224,6 +231,7 @@ def _plt_growth(data: pd.Series[float], ttl: str, standstr: str) -> None:
     fig, ax = plt.subplots()
     color = sns.color_palette(n_colors=1)[0]
 
+    data = data.loc[: data.last_valid_index()]  # The newest may have no estimate
     gchange = data / data.shift()
     change = _growth_to_y(gchange)
     ax.axhline(0, color="k", lw=1, zorder=1)
@@ -476,9 +484,11 @@ def _plt_estimated_line(
     ] = 1
     prelim = _calc_n_prelim(esti)
     # print(cname, f"{prelim=}")
-    estiy = (last * change_compl["median"]).combine_first(last.iloc[prelim:])
+    estiy = (last * change_compl["median"]).reindex(last.index).combine_first(last.iloc[prelim:]).sort_index()
+    # Uses the less reliable factors only where there are no others
+    with_fallback = estiy.combine_first(_apply_factors(last, esti.change_agg_cum["median"], esti))
     if cum:
-        estiy = estiy[::-1].cumsum()[::-1]
+        estiy, with_fallback = (ys[::-1].cumsum(skipna=False)[::-1] for ys in (estiy, with_fallback))
     ymax = 0.0
     if np.isfinite(estiy.max()):
         ymax = estiy.max()
@@ -495,11 +505,7 @@ def _plt_estimated_line(
     if len(unesti) > 0:
         unesti_len = int(unesti.index.get_level_values("i_age").max()) + 1
         # print(cname, f"{len(unesti)=} {unesti_len=}")
-        change_cum = esti.change_agg_cum["median"]
-        unestiy = last.iloc[: unesti_len + 1].mul(change_cum[np.isfinite(change_cum)], fill_value=1)
-        if cum:
-            unestiy = estiy.iloc[unesti_len] + unestiy[::-1].cumsum()[::-1]
-
+        unestiy = with_fallback.iloc[: unesti_len + 1]
         ymax = max(ymax, unestiy.max())
         ax.plot(xs[: unesti_len + 1], unestiy, lw=1, ls=":", mew=0, color=cl)
         if show_range:

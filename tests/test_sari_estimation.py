@@ -101,7 +101,6 @@ def test_recovers_true_factors(extra_days: int) -> None:
         assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
-@pytest.mark.xfail(strict=True, reason="Reports without enough older weeks have incomplete products")
 def test_short_reports_do_not_change_fallback_range() -> None:
     esti = calc_esti(make_reports(FINALS))
 
@@ -159,13 +158,37 @@ def test_usual_report_ignores_those_after_holiday() -> None:
     assert newest_estimate(esti).tolist() == pytest.approx([100] * MAX_ESTI_AGE)
 
 
-def test_report_after_holiday_without_comparable_ones_uses_all() -> None:
-    reports = make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday)
+def test_report_after_holiday_without_comparable_ones_has_no_estimate() -> None:
+    # The only comparable report is from 2025-12-09, others are too new
+    esti = calc_esti(make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday))
 
-    esti = calc_esti(reports)
+    for factors in (esti.change_compl, esti.change_agg_cum, esti.change_agg_inner_cum):
+        assert factors.index.min() == 2
+        assert factors["median"].loc[2:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS[2:])
 
-    assert esti.change_compl.loc[0, "median"] == pytest.approx(TRUE_FACTORS[0])
-    assert esti.change_compl.loc[0, "count"] > 30
+
+def test_fallback_ignores_reports_after_holiday() -> None:
+    finals = pd.Series(10, index=LONG_WEEKS[:-1])
+    reports = make_reports(finals, adjust=know_less_after_holiday)
+
+    esti = calc_esti(reports, days=380)
+
+    assert esti.change_compl.empty
+    for stat in ("min", "median", "max"):
+        assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
+    for stat in RANGE:
+        assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+
+
+def test_too_few_changes_have_no_fallback_factors() -> None:
+    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+        """Only report the newest week at once for two of the weeks."""
+        return 0 if fdate.tz_localize(None) - week < timedelta(14) and week not in WEEKS[20:22] else value
+
+    esti = calc_esti(make_reports(FINALS_SMALL, adjust=adjust))
+
+    assert esti.change_agg_cum.index.min() == 1
+    assert esti.change_agg_inner_cum.index.min() == 1
 
 
 def test_days_limit_returned_weeks() -> None:
@@ -236,7 +259,6 @@ def test_skipped_reports_do_not_change_main_factors() -> None:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
-@pytest.mark.xfail(strict=True, reason="The change of several weeks is used as that of one")
 def test_skipped_reports_do_not_change_weekly_factors() -> None:
     regular = calc_esti(make_reports(FINALS))
     esti = calc_esti(make_reports(FINALS, skip=(20, 21, 22)))
@@ -273,6 +295,25 @@ def test_changed_definition_of_influenza() -> None:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
     for stat in ("min", "max"):
         assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
+
+
+def test_local_estimate_ignores_other_definitions() -> None:
+    changed = pd.Timestamp("2026-06-30", tz="UTC")
+
+    def adjust(fdate: pd.Timestamp, _week: pd.Timestamp, value: int) -> int:
+        return value if fdate >= changed else value // 2
+
+    reports = make_reports(pd.Series(100, index=WEEKS), adjust=adjust)
+
+    single = calc_esti(reports, local_esti=True, definition_changes=[changed]).change_single
+
+    local = single.loc[0].set_index("FileDate")["change_loc"]
+    n_mixed = 8  # Weeks compared
+    reports_after = local.loc[changed:]
+    assert reports_after.iloc[:n_mixed].isna().all()
+    assert reports_after.iloc[n_mixed:].notna().all()
+    # Same completeness before and after
+    assert reports_after.iloc[-1] == pytest.approx(local.loc[: changed - timedelta(1)].iloc[-1])
 
 
 def test_definition_changes_of_sums() -> None:
@@ -331,11 +372,39 @@ def test_fallback_line_shows_final_values() -> None:
     assert fallback.tolist() == pytest.approx(FINALS_SMALL[fallback.index].tolist())
 
 
-@pytest.mark.xfail(strict=True, reason="One week is counted twice")
 def test_cumulative_fallback_line_ends_at_total() -> None:
     ax, _ymax = plot_line(make_reports(FINALS_SMALL), cum=True)
 
     assert line_data(ax, ":").iloc[0] == pytest.approx(FINALS_SMALL.sum())
+
+
+@pytest.mark.parametrize("cum", [False, True])
+def test_weeks_without_factors_are_not_shown(cum: bool) -> None:  # noqa: FBT001
+    reports = make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday)
+
+    ax, ymax = plot_line(reports, cum=cum)
+
+    for style in ("-", "--", ":"):
+        line = line_data(ax, style)
+        is_unknown = line.index >= LONG_WEEKS[-2]
+        assert line[is_unknown].isna().all()
+        assert line[~is_unknown].notna().all()
+    n_known = len(reports.index.unique("Datum")) - 2
+    assert ymax == pytest.approx(100 * n_known if cum else 100)
+
+
+def test_detailed_plots_without_factors_for_newest_weeks() -> None:
+    reports = make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday)
+    hist = reports.to_frame().assign(Bundesland="Wien").set_index("Bundesland", append=True)
+
+    sari_plots.plt_admissions(hist, "Ort", estimate=True)
+
+    _grid, estimate_fig, _factors, growth_fig = (plt.figure(n) for n in plt.get_fignums())
+    (line,) = [ln for ln in estimate_fig.axes[0].get_lines() if ln.get_label() == "Schätzung mit Medianquote"]
+    estimate = pd.Series(np.asarray(line.get_ydata()), index=pd.DatetimeIndex(np.asarray(line.get_xdata())))
+    assert estimate[: LONG_WEEKS[-3]].tolist() == pytest.approx([100] * len(estimate[: LONG_WEEKS[-3]]))
+    assert estimate[LONG_WEEKS[-2] :].isna().all()
+    assert "nan" not in growth_fig.axes[0].texts[0].get_text()
 
 
 def test_admissions_by_state_count_patients_once() -> None:

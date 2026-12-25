@@ -10,7 +10,7 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from .covdata import loadall_csv, sum_rows
+from .covdata import count_workdays_before_report, loadall_csv, sum_rows
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ _REN_COMMON = {
 }
 
 _USUAL_WEEKDAY = 1  # Tuesday
+_USUAL_WORKDAYS = 1  # Monday
 
 
 def _normalize_common(sari: pd.DataFrame, blcol: str) -> pd.DataFrame:
@@ -130,15 +131,27 @@ def stamp(hist: pd.DataFrame) -> str:
     return "Stand " + last_report_date(hist).strftime("%d.%m.%y")
 
 
-def warn_on_unusual_weekday(hist: pd.DataFrame) -> None:
-    dt = last_report_date(hist)
-    if dt.weekday() != _USUAL_WEEKDAY:
-        logger.warning(
-            "Aktueller SARI-%s nicht wie üblich vom Dienstag sondern %s: "
-            "Schätzungen sind vermutlich falsch bzw. biased!",
-            stamp(hist),
-            dt.strftime("%A"),
-        )
+def warn_on_unusual_report_date(hist: pd.DataFrame) -> None:
+    """Warn if the last report is not from a Tuesday, or not after one working day since the end of the newest week."""
+    fdate = last_report_date(hist)
+    newest_week = last_report(hist).index.get_level_values("Datum").max()
+    (workdays,) = count_workdays_before_report(pd.DatetimeIndex([fdate]), pd.DatetimeIndex([newest_week]))
+    if workdays == _USUAL_WORKDAYS and fdate.weekday() == _USUAL_WEEKDAY:
+        return
+    if workdays == 0:
+        consequence = "Schätzungen beruhen auf wenigen vergleichbaren Berichten und sind sehr unsicher!"
+    elif workdays > _USUAL_WORKDAYS:
+        consequence = "Schätzungen sind vermutlich etwas zu hoch!"
+    else:
+        consequence = "Schätzungen sind evtl. ungenauer, da es kaum vergleichbare Berichte gibt!"
+    logger.warning(
+        "Aktueller SARI-%s vom %s (üblich: Dienstag), %d Arbeitstag(e) nach Ende der letzten Woche (üblich: %d): %s",
+        stamp(hist),
+        fdate.strftime("%A"),
+        workdays,
+        _USUAL_WORKDAYS,
+        consequence,
+    )
 
 
 def limit_dates(hist: pd.DataFrame, idxname: str = "Datum", days: int = 500) -> pd.DataFrame:

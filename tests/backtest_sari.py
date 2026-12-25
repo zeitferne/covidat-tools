@@ -27,14 +27,14 @@ def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
     fdates = data.index.unique("FileDate").sort_values()
     results = []
     for fdate in fdates[MIN_HISTORY:-1]:
-        known = sari.limit_dates(data.loc[:fdate], days=sari_plots.NDAYS_YEAR)
+        known = data.loc[:fdate]
         for col in COLUMNS:
             changes = sari.definition_changes(col)
             final = data[col].xs(max(fd for fd in fdates if not any(fdate < c <= fd for c in changes)))
             final = final[final.index <= final.index.max() - timedelta(7 * MIN_AGE_OF_FINAL)]
-            esti = calc_esti(known[col], definition_changes=changes)
+            esti = calc_esti(known[col], days=sari_plots.NDAYS_YEAR, definition_changes=changes)
             last = sari_plots._last_values(esti, col)
-            result = pd.DataFrame({"reported": last}).join(esti.change_compl[["min", "median", "max"]], on="i_age")
+            result = pd.DataFrame({"reported": last}).join(esti.change_compl[["q05", "median", "q95"]], on="i_age")
             result = result.reset_index().loc[lambda df: df["i_age"] <= max_age]
             results.append(result.assign(diagnosis=col, final=result["Datum"].map(final)))
     return pd.concat(results, ignore_index=True).loc[lambda df: df["final"] >= MIN_FINAL]
@@ -42,7 +42,7 @@ def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
 
 def summarize(results: pd.DataFrame) -> pd.DataFrame:
     """Values are relative to the final value, so 1 is a perfect estimate."""
-    factors = results[["min", "median", "max"]].replace([np.inf, -np.inf], np.nan)
+    factors = results[["q05", "median", "q95"]].replace([np.inf, -np.inf], np.nan)
     low, estimate, high = (factors[c] * results["reported"] / results["final"] for c in factors.columns)
     rel = results[["diagnosis", "i_age"]].assign(
         reported=results["reported"] / results["final"],

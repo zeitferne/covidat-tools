@@ -13,12 +13,14 @@ import pytest
 from matplotlib.axes import Axes
 
 from covidat import sari, sari_plots
-from covidat.covdata import EstiInfo, calc_esti
+from covidat.covdata import EstiInfo, calc_esti, count_workdays_before_report
+from covidat.workdays import AustrianHolidays
 
 N_WEEKS = 40
 FIRST_WEEK = pd.Timestamp("2026-01-05")  # The reports include the start and end of daylight saving time
 REPORT_DELAY = timedelta(days=8, hours=7)  # From Monday of the newest week to the report on Tuesday
 MAX_ESTI_AGE = 10
+RANGE = ["q05", "median", "q95"]
 
 # Share of the final value that is known by age in weeks. Complete afterwards.
 COMPLETENESS = [0.4, 0.7, 0.8, 0.9]
@@ -30,6 +32,18 @@ WEEKS = pd.date_range(FIRST_WEEK, periods=N_WEEKS, freq="7D")
 # All are multiples of 100, so that the reported values are integers
 FINALS = pd.Series([100 * (2 + i % 5) for i in range(N_WEEKS)], index=WEEKS)
 FINALS_SMALL = pd.Series(10, index=WEEKS)  # Too small for `change_compl`
+
+
+# Weekly reports for more than two years, the last one after Whit Monday
+LONG_WEEKS = pd.date_range("2024-01-01", "2026-05-18", freq="7D")
+LONG_FINALS = pd.Series(100, index=LONG_WEEKS)
+AFTER_HOLIDAY = pd.to_datetime(
+    [
+        *("2024-04-02", "2024-05-21"),
+        *("2025-01-07", "2025-04-22", "2025-06-10", "2025-12-09"),
+        *("2026-04-07", "2026-05-26"),
+    ]
+)
 
 
 def make_reports(
@@ -79,10 +93,11 @@ def line_data(ax: Axes, linestyle: str) -> pd.Series:
 def test_recovers_true_factors(extra_days: int) -> None:
     esti = calc_esti(make_reports(FINALS, delay=REPORT_DELAY + timedelta(extra_days)))
 
-    for stat in ("min", "median", "max"):
+    for stat in RANGE:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+    for stat in ("min", "median", "max"):
         assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in ("median", "max"):
+    for stat in ("median", "q95"):
         assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
@@ -90,7 +105,7 @@ def test_recovers_true_factors(extra_days: int) -> None:
 def test_short_reports_do_not_change_fallback_range() -> None:
     esti = calc_esti(make_reports(FINALS))
 
-    assert esti.change_agg_inner_cum["min"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.change_agg_inner_cum["q05"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_estimates_final_values() -> None:
@@ -108,14 +123,116 @@ def test_range_and_median_of_varying_completeness() -> None:
 
     esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=adjust))
 
-    assert esti.change_compl.loc[0, ["min", "median", "max"]].tolist() == pytest.approx([100 / 50, 100 / 40, 100 / 30])
-    assert esti.change_compl.loc[1, ["min", "median", "max"]].tolist() == pytest.approx([100 / 70] * 3)
+    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([100 / 50, 100 / 40, 100 / 30])
+    assert esti.change_compl.loc[1, RANGE].tolist() == pytest.approx([100 / 70] * 3)
+
+
+def test_single_unusual_report_does_not_change_range() -> None:
+    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+        return value // 4 if week == WEEKS[10] and fdate.tz_localize(None) - week < timedelta(14) else value
+
+    esti = calc_esti(make_reports(FINALS, adjust=adjust))
+
+    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([TRUE_FACTORS[0]] * 3)
+
+
+def know_less_after_holiday(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+    """Halve what is known about the newest week if there was no working day before the report."""
+    fdate = fdate.tz_localize(None)
+    return value // 2 if fdate - week < timedelta(14) and fdate.normalize() in AFTER_HOLIDAY else value
+
+
+def test_report_after_holiday_uses_only_such_reports() -> None:
+    esti = calc_esti(make_reports(LONG_FINALS, adjust=know_less_after_holiday), days=380)
+
+    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([TRUE_FACTORS[0] * 2] * 3)
+    # Reports until 2026-03-10 are old enough
+    assert esti.change_compl.loc[0, "count"] == 6
+    assert esti.change_compl["median"].loc[1:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS[1:])
+    assert newest_estimate(esti).tolist() == pytest.approx([100] * MAX_ESTI_AGE)
+
+
+def test_usual_report_ignores_those_after_holiday() -> None:
+    esti = calc_esti(make_reports(LONG_FINALS[:-1], adjust=know_less_after_holiday), days=380)
+
+    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([TRUE_FACTORS[0]] * 3)
+    assert newest_estimate(esti).tolist() == pytest.approx([100] * MAX_ESTI_AGE)
+
+
+def test_report_after_holiday_without_comparable_ones_uses_all() -> None:
+    reports = make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday)
+
+    esti = calc_esti(reports)
+
+    assert esti.change_compl.loc[0, "median"] == pytest.approx(TRUE_FACTORS[0])
+    assert esti.change_compl.loc[0, "count"] > 30
+
+
+def test_days_limit_returned_weeks() -> None:
+    reports = make_reports(LONG_FINALS)
+
+    esti = calc_esti(reports, days=380)
+
+    expected = sari.limit_dates(reports.to_frame(), days=380).index.unique("Datum")
+    assert esti.change_single.index.unique("Datum").sort_values().equals(expected.sort_values())
+
+
+@pytest.mark.parametrize(
+    ("newest_week", "report", "expected"),
+    [
+        ("2026-11-16", "2026-11-24", 1),  # Usual Tuesday
+        ("2026-11-16", "2026-11-25", 2),
+        ("2025-12-01", "2025-12-09", 0),  # 8 December on Monday
+        ("2026-11-30", "2026-12-09", 1),  # 8 December on Tuesday
+        ("2026-03-30", "2026-04-07", 0),  # Easter Monday
+        ("2026-05-18", "2026-05-26", 0),  # Whit Monday
+        ("2025-12-22", "2026-01-02", 3),  # New Year's Day
+    ],
+)
+def test_workdays_before_report(newest_week: str, report: str, expected: int) -> None:
+    # Shortly after midnight in Austria, but still the day before in UTC
+    fdate = pd.Timestamp(report + " 00:30", tz="Europe/Vienna").tz_convert("UTC")
+
+    workdays = count_workdays_before_report(pd.DatetimeIndex([fdate]), pd.DatetimeIndex([newest_week]))
+
+    assert workdays.tolist() == [expected]
+
+
+def test_number_of_holidays() -> None:
+    holidays = AustrianHolidays().holidays("2026-01-01", "2026-12-31")
+
+    assert len(holidays) == 13
+    assert pd.Timestamp("2026-05-14") in holidays  # Ascension Day
+    assert pd.Timestamp("2026-06-04") in holidays  # Corpus Christi
+
+
+@pytest.mark.parametrize(
+    ("newest_week", "extra_days", "message"),
+    [
+        ("2026-05-11", 0, None),
+        ("2026-05-18", 0, "sehr unsicher"),  # Tuesday after Whit Monday
+        ("2026-05-18", 1, "evtl. ungenauer"),  # One working day, but Wednesday
+        ("2026-05-11", 1, "etwas zu hoch"),
+    ],
+)
+def test_warning_about_report_date(
+    newest_week: str, extra_days: int, message: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    reports = make_reports(LONG_FINALS[:newest_week], delay=REPORT_DELAY + timedelta(extra_days))
+
+    sari.warn_on_unusual_report_date(reports.to_frame())
+
+    if message is None:
+        assert not caplog.records
+    else:
+        (record,) = caplog.records
+        assert message in record.getMessage()
 
 
 def test_skipped_reports_do_not_change_main_factors() -> None:
     esti = calc_esti(make_reports(FINALS, skip=(20, 21, 22)))
 
-    for stat in ("min", "median", "max"):
+    for stat in RANGE:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
@@ -129,7 +246,6 @@ def test_skipped_reports_do_not_change_weekly_factors() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="Division by 0")
 def test_first_reported_as_zero() -> None:
     def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
         return 0 if week == WEEKS[10] and fdate.tz_localize(None) - week < timedelta(14) else value
@@ -153,8 +269,9 @@ def test_changed_definition_of_influenza() -> None:
 
     estimate = newest_estimate(esti, "Influenza")
     assert estimate.tolist() == pytest.approx(FINALS[estimate.index].tolist())
-    for stat in ("min", "max"):
+    for stat in RANGE:
         assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+    for stat in ("min", "max"):
         assert esti.change_agg_cum[stat].tolist() == pytest.approx(TRUE_FACTORS)
 
 
@@ -169,6 +286,13 @@ def test_small_values_only_have_fallback_factors() -> None:
 
     assert esti.change_compl.empty
     assert esti.change_agg_cum["median"].tolist() == pytest.approx(TRUE_FACTORS)
+
+
+def test_no_admissions_have_no_factors() -> None:
+    esti = calc_esti(make_reports(pd.Series(0, index=WEEKS)))
+
+    assert esti.change_compl.empty
+    assert esti.change_agg_inner_cum.empty
 
 
 # --- Lines

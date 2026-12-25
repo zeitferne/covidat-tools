@@ -20,6 +20,9 @@ from .sari import DIAGNOSES, definition_changes, limit_dates, stamp
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
 NDAYS_YEAR = 380
+NDAYS_LINES = 500
+
+_RANGE_LABEL = "5. bis 95. Perzentil früherer Korrekturen"
 
 
 def _diagnosis_label(diagnosis: str) -> str:
@@ -42,7 +45,6 @@ def plt_admissions(
     show_older_estimates: bool = False,
 ) -> None:
     """Plot admissions per `splitcol`, and if `bigsum`, estimates for their sum in detail."""
-    hist = limit_dates(hist, days=NDAYS_YEAR)
     standstr = stamp(hist)
     name = pltcol if pltcol == "Aufnahmen" else pltcol + "-Aufnahmen"
     icols = pltcol.split("+")
@@ -61,6 +63,7 @@ def plt_admissions(
 
     esti = calc_esti(
         sari.xs(sumname, level=splitcol)[pltcol],
+        days=NDAYS_YEAR,
         local_esti=show_older_estimates,
         definition_changes=definition_changes(pltcol),
     )
@@ -83,10 +86,11 @@ def _last_values(esti: EstiInfo, col: str) -> pd.Series[float]:
 def _plt_admissions_grid(
     sari: pd.DataFrame, place: str, pltcol: str, name: str, splitcol: str, *, estimate: bool
 ) -> None:
-    fdates = sari.index.unique("FileDate")
+    recent = limit_dates(sari, days=NDAYS_YEAR)
+    fdates = recent.index.unique("FileDate")
     fig, axs = cov.plt_mdiff(
-        sari.xs(fdates[-1], level="FileDate", drop_level=False).reset_index(),
-        sari.xs(fdates[-2], level="FileDate", drop_level=False).reset_index(),
+        recent.xs(fdates[-1], level="FileDate", drop_level=False).reset_index(),
+        recent.xs(fdates[-2], level="FileDate", drop_level=False).reset_index(),
         splitcol,
         vcol=pltcol,
         rwidth=1,
@@ -101,13 +105,13 @@ def _plt_admissions_grid(
     border = matplotlib.dates.date2num(sari.index.get_level_values("Datum")[-1]) - 7 * 2 - 3.5
     for ax, (_bl, sari0) in zip(axs.flat, sari.groupby(splitcol, sort=False), strict=False):
         if estimate:
-            esti = calc_esti(sari0[pltcol], definition_changes=definition_changes(pltcol))
+            esti = calc_esti(sari0[pltcol], days=NDAYS_YEAR, definition_changes=definition_changes(pltcol))
             last = _last_values(esti, pltcol).iloc[: esti.esti_len]
             # display(pltcol, _bl, last, esti.change_agg_inner_cum)
             ax.fill_between(
                 last.index.get_level_values("Datum"),
-                last * esti.change_compl["min"],
-                last * esti.change_compl["max"],
+                last * esti.change_compl["q05"],
+                last * esti.change_compl["q95"],
                 color="C0",
                 alpha=0.15,
             )
@@ -137,11 +141,11 @@ def _plt_sum_estimate(
 
     ax.fill_between(
         last.index.get_level_values("Datum"),
-        (last * esti.change_compl["min"]).reset_index("i_age", drop=True),
-        (last * esti.change_compl["max"]).reset_index("i_age", drop=True),
+        (last * esti.change_compl["q05"]).reset_index("i_age", drop=True),
+        (last * esti.change_compl["q95"]).reset_index("i_age", drop=True),
         color="C1",
         alpha=0.15,
-        label="Beobachtete Schwankungsbreite",
+        label=_RANGE_LABEL,
         zorder=1,
     )
 
@@ -193,8 +197,9 @@ def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
     ax.set_xlabel("Datenalter (Wochen bzw. Aktualisierungszyklen)")
     cc = esti.change_compl.head(10)
     i_age = cc.index.get_level_values("i_age")
-    ax.fill_between(i_age, cc["min"], cc["max"], alpha=0.3, color="C1")
-    ax.plot(i_age, cc["median"], marker="o")
+    ax.fill_between(i_age, cc["q05"], cc["q95"], alpha=0.3, color="C1", label=_RANGE_LABEL)
+    ax.plot(i_age, cc["median"], marker="o", label="Median")
+    ax.legend()
     ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator("auto", integer=True))
     # display(esti.change_compl.style.set_caption(pltcol))
 
@@ -361,7 +366,7 @@ def plt_by_diagnosis(
     cum: bool = False,
     include_others: bool = True,
 ) -> None:
-    sariat = limit_dates(hist)
+    sariat = hist
     if state:
         sariat = cast(pd.DataFrame, sariat.xs(state, level="Bundesland"))
     diags = [d for d in DIAGNOSES if include_others or d != "Sonstige"]
@@ -380,9 +385,7 @@ def plt_by_state(
 ) -> None:
     """`population` must be daily and have the index levels BundeslandID, Bundesland and Datum."""
     diags = [diagnosis] if diagnosis else DIAGNOSES
-    sariat = (
-        limit_dates(hist)[diags].groupby(["Bundesland", "FileDate", "Datum"]).sum().sum(axis=1).unstack("Bundesland")
-    )
+    sariat = hist[diags].groupby(["Bundesland", "FileDate", "Datum"]).sum().sum(axis=1).unstack("Bundesland")
     ttl = f"{diagnosis + '-' if diagnosis else ''}SARI-Krankenhaus-Aufnahmen je Bundesland"
     changes = dict.fromkeys(sariat.columns, definition_changes(diagnosis or "Aufnahmen"))
     _plt_estimated_lines(sariat, ttl, stamp(hist), changes, log=log, cum=cum, population=population)
@@ -408,7 +411,7 @@ def _plt_estimated_lines(
     ymax = 10.0
     for cname in sariat.columns:
         # print(f"{cname=}")
-        esti = calc_esti(sariat[cname], definition_changes=changes[cname])
+        esti = calc_esti(sariat[cname], days=NDAYS_LINES, definition_changes=changes[cname])
         last = _last_values(esti, cname)
         if population is not None:
             bev = population.xs(cname, level="Bundesland").droplevel("BundeslandID")
@@ -425,7 +428,7 @@ def _plt_estimated_lines(
         )
         ymax = max(ymax, line_ymax)
     ax.set_ylim(bottom=0.9 if log else 0, top=ymax * (1.5 if log else 1.05))
-    ax.set_xlim(left=sariat.index.get_level_values("Datum").min())
+    ax.set_xlim(left=limit_dates(sariat, days=NDAYS_LINES).index.get_level_values("Datum").min())
     cov.set_date_opts(ax)
     ax.set_ylabel(
         ("Krankenhaus-Aufnahmen (kumulativ)" if cum else "Neuaufnahmen / Woche")
@@ -485,7 +488,7 @@ def _plt_estimated_line(
     newest = last.iloc[: esti.esti_len]
     if show_range:
         ax.fill_between(
-            xs[: esti.esti_len], newest * change_compl["min"], newest * change_compl["max"], alpha=0.2, color=cl
+            xs[: esti.esti_len], newest * change_compl["q05"], newest * change_compl["q95"], alpha=0.2, color=cl
         )
     unesti = estiy[~np.isfinite(estiy)]
     if len(unesti) > 0:
@@ -501,8 +504,8 @@ def _plt_estimated_line(
         if show_range:
             ax.fill_between(
                 xs[: esti.esti_len],
-                newest * esti.change_agg_inner_cum["min"],
-                newest * esti.change_agg_inner_cum["max"],
+                newest * esti.change_agg_inner_cum["q05"],
+                newest * esti.change_agg_inner_cum["q95"],
                 alpha=0.1,
                 color=cl,
                 ls=":",

@@ -4,9 +4,11 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 
 from .util import DATAROOT, fdate_from_fname
+from .workdays import count_workdays
 
 
 def loadall_csv(fname_glob: str, *, min_distance: timedelta = timedelta(0)) -> pd.DataFrame:
@@ -47,8 +49,15 @@ SHORTNAME_BY_BUNDESLAND = {
 }
 
 
+# It only matters for this many of the newest weeks whether there was a working day before the report
+_N_WEEKS_AFFECTED_BY_WORKDAYS = 2
+_MIN_REPORTS_FOR_FACTORS = 3
+
+
 @dataclass(frozen=True, kw_only=True)
 class EstiInfo:
+    """Correction factors by age, see `calc_esti`. The columns q05 and q95 are the 5% and 95% quantiles."""
+
     change_single: pd.DataFrame
     change_agg: pd.DataFrame
     change_agg_cum: pd.DataFrame
@@ -57,10 +66,56 @@ class EstiInfo:
     esti_len: int
 
 
+def count_workdays_before_report(fdates: pd.DatetimeIndex, newest_weeks: pd.DatetimeIndex) -> npt.NDArray[np.int64]:
+    """Count the working days between the end of the newest reported week (given by its Monday) and the report."""
+    return count_workdays(newest_weeks + timedelta(7), fdates.tz_convert("Europe/Vienna").tz_localize(None))
+
+
+def _summarize_factors(sariat: pd.DataFrame, col: str) -> pd.DataFrame:
+    grouped = sariat.groupby("i_age")[col]
+    return pd.DataFrame(
+        {
+            "q05": grouped.quantile(0.05),
+            "median": grouped.median(),
+            "q95": grouped.quantile(0.95),
+            "count": grouped.count(),
+        }
+    ).sort_index()
+
+
+def _calc_final_factors(sariat: pd.DataFrame, is_recent: pd.Series[bool]) -> pd.DataFrame:
+    """Summarize `change_compl` by age, using only recent reports that are comparable with the newest one.
+
+    Without any working day before the report, much less is known about the newest weeks. As such reports are rare,
+    older ones are used too. If there are still too few, all recent reports are used.
+    """
+    no_workday = sariat["workdays"] == 0
+    is_affected = sariat.index.get_level_values("i_age") < _N_WEEKS_AFFECTED_BY_WORKDAYS
+    if no_workday[sariat["FileDate"] == sariat["FileDate"].max()].any():
+        is_comparable = no_workday.where(is_affected, is_recent)
+    else:
+        is_comparable = is_recent & ~(no_workday & is_affected)
+
+    def summarize(selected: pd.Series[bool]) -> pd.DataFrame:
+        stats = _summarize_factors(sariat.loc[selected], "change_compl")
+        return stats.loc[stats["count"] >= _MIN_REPORTS_FOR_FACTORS]
+
+    comparable = summarize(is_comparable)
+    fallback = summarize(is_recent)
+    return pd.concat([comparable, fallback.loc[~fallback.index.isin(comparable.index)]]).sort_index()
+
+
 def calc_esti(
-    sariat_s: pd.Series, *, local_esti: bool = False, definition_changes: Sequence[pd.Timestamp] = ()
+    sariat_s: pd.Series,
+    *,
+    days: int | None = None,
+    local_esti: bool = False,
+    definition_changes: Sequence[pd.Timestamp] = (),
 ) -> EstiInfo:
     """Calculate by which factors reported values still change, depending on their age.
+
+    Only the weeks of the last `days` are used and returned. Nevertheless, pass all reports, as older ones are
+    needed if there was no working day before the newest report.
 
     `definition_changes` are the times since when reports use a different definition, also for older weeks. Reports are
     only compared with others that use the same one. This does not apply to `local_esti`.
@@ -78,6 +133,10 @@ def calc_esti(
 
     fdates = sariat.index.get_level_values("FileDate")
     sariat["definition"] = sum((fdates >= date).astype(int) for date in definition_changes)
+
+    newest_weeks = pd.Series(sariat.index.get_level_values("Datum"), index=sariat.index).groupby("FileDate").max()
+    workdays = count_workdays_before_report(cast(pd.DatetimeIndex, newest_weeks.index), pd.DatetimeIndex(newest_weeks))
+    sariat["workdays"] = fdates.map(dict(zip(newest_weeks.index, workdays, strict=True)))
 
     min_prev_val_for_esti = 15
     is_last = fdates == pd.Series(fdates, index=sariat.index).groupby(sariat["definition"]).transform("max")
@@ -102,6 +161,13 @@ def calc_esti(
     sariat.set_index(["i_age", "Datum"], inplace=True, verify_integrity=True)
     # breakpoint()
     # display(sariat)
+    sariat["change_compl"] = (sariat["last_report"] / sariat[pltcol]).replace(np.inf, np.nan)
+
+    dates = sariat.index.get_level_values("Datum")
+    is_recent = pd.Series(True if days is None else dates > dates.max() - timedelta(days), index=sariat.index)
+    change_compl = _calc_final_factors(sariat, is_recent)
+    sariat = sariat.loc[is_recent].copy()
+
     min_val_for_change = 3
     sariat["change_rel"] = (
         sariat.where((sariat[pltcol] >= min_val_for_change) & (sariat["prev_report"] >= min_val_for_change))[pltcol]
@@ -109,7 +175,6 @@ def calc_esti(
     ).shift(1)
     sariat["change_rel"] = sariat["change_rel"].where(np.isfinite(sariat["change_rel"]))
     sariat["change_rel_cum"] = sariat.groupby(["FileDate"])["change_rel"].transform(lambda s: s.cumprod()[::-1])
-    sariat["change_compl"] = sariat["last_report"] / sariat[pltcol]
     # display(sariat)
 
     change_rel_r = (
@@ -121,16 +186,7 @@ def calc_esti(
     esti_len = 10
     change_cum_r = change_rel_r[::-1].cumprod().sort_index().loc[:esti_len]
 
-    change_cum_inner_r = (
-        sariat.loc[np.isfinite(sariat["change_rel_cum"])]
-        .groupby("i_age")["change_rel_cum"]
-        .agg(["min", "max", "median"])
-        .sort_index()
-    )
-
-    change_compl = (
-        sariat.groupby("i_age")["change_compl"].agg(["min", "max", "median", "count"]).query("count >= 3").sort_index()
-    )
+    change_cum_inner_r = _summarize_factors(sariat.loc[np.isfinite(sariat["change_rel_cum"])], "change_rel_cum")
 
     sariat.sort_index(inplace=True)
 

@@ -1,0 +1,22 @@
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: "Check lockfile, lint and types"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install 'uv~=0.13.0' # Keep in sync with update-data.yaml
+      - run: uv lock --check
+      - run: uv sync --locked
+      - run: make check

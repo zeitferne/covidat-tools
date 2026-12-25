@@ -5,16 +5,10 @@ Known issues that are not fixed yet.
 - [ ] **Failed downloads go unnoticed:** `dldata` only logs them, so the update workflow
       still succeeds. The Vienna wastewater URLs returned 404 until they were replaced in
       December 2026, with the last new data from 2026-05-28.
-- [ ] **SARI admissions by state count some patients twice:** Without `diagnosis`,
-      `plt_by_state` adds up the diagnoses instead of using `Aufnahmen`. The sum is 2% higher
-      on average, up to 7% in winter.
 - [ ] **The range in the SARI plots is too narrow for a 90% interval:** It shows the 5% to 95%
       quantiles of past correction factors, but in the backtest only 75% to 90% of the final
       values are inside. After a holiday on Monday it is far less certain, as there are only
       eight such reports so far.
-- [ ] **SARI lines become solid too early:** `_calc_n_prelim` returns the highest unreliable
-      age, not the number of weeks (one more, as ages start at 0). The solid line also starts
-      one week before that, to connect the lines.
 - [ ] **`calc_esti` assumes weekly reports:** After a gap (e.g. 28 days until 2026-06-30),
       `change_rel` contains the change of several weeks, but is used as that of one. This
       only affects the fallback for when `change_compl` has no data, and older estimates.

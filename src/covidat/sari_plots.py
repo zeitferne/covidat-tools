@@ -384,10 +384,10 @@ def plt_by_state(
     cum: bool = False,
 ) -> None:
     """`population` must be daily and have the index levels BundeslandID, Bundesland and Datum."""
-    diags = [diagnosis] if diagnosis else DIAGNOSES
-    sariat = hist[diags].groupby(["Bundesland", "FileDate", "Datum"]).sum().sum(axis=1).unstack("Bundesland")
+    col = diagnosis or "Aufnahmen"  # Not the sum of the diagnoses, as patients can have more than one
+    sariat = hist.groupby(["Bundesland", "FileDate", "Datum"])[col].sum().unstack("Bundesland")
     ttl = f"{diagnosis + '-' if diagnosis else ''}SARI-Krankenhaus-Aufnahmen je Bundesland"
-    changes = dict.fromkeys(sariat.columns, definition_changes(diagnosis or "Aufnahmen"))
+    changes = dict.fromkeys(sariat.columns, definition_changes(col))
     _plt_estimated_lines(sariat, ttl, stamp(hist), changes, log=log, cum=cum, population=population)
 
 
@@ -443,17 +443,17 @@ def _plt_estimated_lines(
 def _calc_n_prelim(esti: EstiInfo) -> int:
     """Number of newest weeks that are expected to still change considerably."""
 
-    def last_unreliable_age(change: pd.Series[float]) -> float:
-        return float(change[(change >= 1.05) | ~np.isfinite(change)].index.get_level_values("i_age").max())
+    def n_unreliable(change: pd.Series[float]) -> float:
+        return float(change[(change >= 1.05) | ~np.isfinite(change)].index.get_level_values("i_age").max()) + 1
 
     compl = esti.change_compl["median"]
-    maxprelim = 10.0 if compl.empty else last_unreliable_age(compl)
-    prelim = last_unreliable_age(compl.combine_first(esti.change_agg_cum["median"]))
+    maxprelim = 10.0 if compl.empty else n_unreliable(compl)
+    prelim = n_unreliable(compl.combine_first(esti.change_agg_cum["median"]))
     if not np.isfinite(maxprelim):
         maxprelim = 10
     if not np.isfinite(prelim):
         prelim = 7
-    if prelim < 2:
+    if prelim < 3:
         prelim = maxprelim
     return int(prelim)
 
@@ -476,15 +476,16 @@ def _plt_estimated_line(
     ] = 1
     prelim = _calc_n_prelim(esti)
     # print(cname, f"{prelim=}")
-    estiy = (last * change_compl["median"]).combine_first(last.iloc[prelim - 1 :])
+    estiy = (last * change_compl["median"]).combine_first(last.iloc[prelim:])
     if cum:
         estiy = estiy[::-1].cumsum()[::-1]
     ymax = 0.0
     if np.isfinite(estiy.max()):
         ymax = estiy.max()
-    lines = ax.plot(xs[prelim - 1 :], estiy.iloc[prelim - 1 :], label=label, marker="o", color=color)
+    lines = ax.plot(xs[prelim:], estiy.iloc[prelim:], label=label, marker="o", color=color)
     cl = lines[0].get_color()
-    ax.plot(xs[:prelim], estiy.iloc[:prelim], ls="--", color=cl, marker=".")
+    # Includes the newest reliable week, to connect the lines
+    ax.plot(xs[: prelim + 1], estiy.iloc[: prelim + 1], ls="--", color=cl, marker=".")
     newest = last.iloc[: esti.esti_len]
     if show_range:
         ax.fill_between(

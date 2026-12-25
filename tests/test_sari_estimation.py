@@ -298,17 +298,16 @@ def test_no_admissions_have_no_factors() -> None:
 # --- Lines
 
 
-@pytest.mark.xfail(strict=True, reason="Returns the highest unreliable age, which is one less")
 def test_number_of_preliminary_weeks() -> None:
     assert sari_plots._calc_n_prelim(calc_esti(make_reports(FINALS))) == N_INCOMPLETE
 
 
-@pytest.mark.xfail(strict=True, reason="Follows from the wrong number of preliminary weeks")
 def test_solid_line_has_only_reliable_weeks() -> None:
     ax, _ymax = plot_line(make_reports(FINALS))
 
-    # The first point of the solid line may be preliminary, to connect it with the dashed line
-    assert line_data(ax, "-").index[1:].max() <= WEEKS[-1 - N_INCOMPLETE]
+    # Both include the newest reliable week, to connect them
+    assert line_data(ax, "-").index.max() == WEEKS[-1 - N_INCOMPLETE]
+    assert line_data(ax, "--").index.min() == WEEKS[-1 - N_INCOMPLETE]
 
 
 @pytest.mark.parametrize("cum", [False, True])
@@ -339,7 +338,6 @@ def test_cumulative_fallback_line_ends_at_total() -> None:
     assert line_data(ax, ":").iloc[0] == pytest.approx(FINALS_SMALL.sum())
 
 
-@pytest.mark.xfail(strict=True, reason="Adds up the diagnoses instead of using `Aufnahmen`")
 def test_admissions_by_state_count_patients_once() -> None:
     reports = make_reports(FINALS)
     # Everyone has both COVID and influenza

@@ -3,7 +3,7 @@
 > Fix-fertige Auswertungen stehen zur Verfügung:
 >
 > * 📊 [monitoring](https://zeitferne.github.io/covidat-tools/export/monitoring.html):
->   SARS-CoV-2-Abwassermonitoring, Krankenstände, Sterbefälle, Medikamentenmangel.
+>   Medikamentenmangel, SARI-Krankenhausaufnahmen, Krankenstände, Sterbefälle, Influenza.
 >   Wird i.d.R. [täglich aktualisiert](.github/workflows/update-data.yaml) (ca. 6 Uhr morgens).
 > * [covidat-old](https://zeitferne.github.io/covidat-tools/export/covidat-old.html):
 >   Auswertungen zu COVID-19 aus den eingestellten EMS-Daten. Wird nicht mehr aktualisiert

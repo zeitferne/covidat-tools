@@ -198,8 +198,7 @@ def plt_mdiff1(
     multiday: bool | None = None,
 ) -> None:
     newseries = fs_oo[vcol].rolling(rwidth).sum()
-    if rwidth == 1 and not weekly:
-        avgseries = fs_oo[vcol].rolling(7).mean()
+    avgseries = fs_oo[vcol].rolling(7).mean()
     if ndays is not None:
         newseries = newseries.iloc[-ndays:]
     else:
@@ -215,6 +214,7 @@ def plt_mdiff1(
     if sharey:
         oldseries = (oldseries / fs_oo["AnzEinwohner"]) * 100_000
         newseries = (newseries / fs_oo["AnzEinwohner"]) * 100_000
+        avgseries = (avgseries / fs_oo["AnzEinwohner"]) * 100_000
     # oldseries = oldseries.loc[oldseries.index >= newseries.index[0]]
     if not logview:
         diffseries = newseries.sub(oldseries, fill_value=0)
@@ -316,7 +316,7 @@ def plt_mdiff(
 ) -> tuple[Figure, NDArray[Any]]:
     # sharey=True
     cats = fs[catcol].unique()
-    fig, axs = plt.subplots((len(cats) + 1) // 2, 2, figsize=(10, 10), sharex=True, sharey=sharey)
+    fig, axs = plt.subplots((len(cats) + 1) // 2, 2, figsize=(10, 10), sharex=True, sharey=sharey, squeeze=False)
     # display(g.axes)
     # style=dict(lw=0.5, mew=0, marker=".", markersize=5)
     maxy = 0
@@ -636,22 +636,23 @@ def get_day_zip_name(
 ) -> Path:
     pattern = pattern or ("*_orig_csv_ages", "*_orig_csv_ages.zip", "*_*_orig_csv.zip")
     try_earlier = True if try_earlier is None and daydate is None else try_earlier
-    today = datetime.now(tz_vie).date()
+    day = daydate or datetime.now(tz_vie).date()
     try:
-        return get_zip_name(daydate or today, pattern)
+        return get_zip_name(day, pattern)
     except NoDataError:
         if not try_earlier:
             raise
         logger.log(
             logging.WARNING if warn_yesterday else logging.DEBUG,
-            "No data for today, trying yesterday: %s",
+            "No data for %s, trying the day before: %s",
+            day,
             pattern,
         )
         try:
-            return get_zip_name(today - timedelta(1), pattern)
+            return get_zip_name(day - timedelta(1), pattern)
         except NoDataError:
-            logger.warning("No data for yesterday either, trying day before: %s", pattern)
-            return get_zip_name(today - timedelta(2), pattern)
+            logger.warning("No data for the day before %s either, trying two days before: %s", day, pattern)
+            return get_zip_name(day - timedelta(2), pattern)
 
 
 def load_day(
@@ -664,7 +665,7 @@ def load_day(
     with ZipFile(zp) if zp.is_file() else nullcontext(zp) as zf:
         try:
             dayfile = (zf / fname).open(encoding="utf-8") if isinstance(zf, Path) else zf.open(fname)
-        except KeyError as e:
+        except (KeyError, FileNotFoundError) as e:
             raise NoDataError(daydate) from e
         with dayfile:
             return typing.cast(pd.DataFrame, pd.read_csv(dayfile, sep=";", **(csv_args or {})))
@@ -805,7 +806,7 @@ def enrich_ag(
         catcols.append("FileDate")
     with calc_shifted(faelle_ag, catcols, newcols=["AnzahlFaelle"]) as shifted:
         faelle_ag["AnzahlFaelle"] = faelle_ag["AnzahlFaelleSum"] - shifted["AnzahlFaelleSum"]
-    with calc_shifted(faelle_ag, catcols, 7) as shifted:
+    with calc_shifted(faelle_ag, catcols, 7, newcols=["AnzahlFaelle7Tage", "inz"]) as shifted:
         faelle_ag["AnzahlFaelle7Tage"] = faelle_ag["AnzahlFaelleSum"] - shifted["AnzahlFaelleSum"]
         faelle_ag["inz"] = calc_inz(faelle_ag)
     faelle_ag["Gruppe"] = faelle_ag["Bundesland"].str.cat(faelle_ag[["Altersgruppe", "Geschlecht"]], sep=" ")
@@ -835,7 +836,7 @@ def enrich_inz(
 
 
 def g_to_pct(g: float) -> str:
-    result = format(g * 100 - 100, "+.3n").replace("-", "-") + "%"
+    result = format(g * 100 - 100, "+.3n").replace("-", "‒") + "%"
     return "±0%" if result == "+0%" else result
 
 
@@ -929,7 +930,7 @@ def plt_manychange(
             linewidth=0.5,
         )
     xlim = ax.get_xlim()
-    ax.set_xlim((df[["inz", "inz_prev", "inz_prev7", "inz_prev14"]].min().min(), xlim[1]))
+    ax.set_xlim((df[[inzcol, f"{inzcol}_prev", f"{inzcol}_prev7", f"{inzcol}_prev14"]].min().min(), xlim[1]))
     # ax.set_yticklabels(ha="left")
     curinz = ax.plot(df[inzcol], df[catcol], color="k", alpha=0.25)
 
@@ -963,7 +964,7 @@ def enrich_hosp_data(faelle: pd.DataFrame) -> None:
     icu_caps = faelle["Bundesland"].replace(ICU_LIM_GREEN_BY_STATE)
     faelle["ICU_green_use"] = faelle["FZICU"] / icu_caps
 
-    with calc_shifted(faelle, "Bundesland", 3):
+    with calc_shifted(faelle, "Bundesland", 3, newcols=["FZHospAlle_a3", "FZICU_a3", "FZICU_m3", "FZHosp_a3"]):
         faelle["FZHospAlle_a3"] = faelle["FZHospAlle"].rolling(3).mean()
         faelle["FZICU_a3"] = faelle["FZICU"].rolling(3).mean()
         faelle["FZICU_m3"] = faelle["FZICU"].rolling(3).max()
@@ -1032,6 +1033,8 @@ bglinestyle = dict(color="grey", **bglinestyle_nc)
 
 
 def plot_with_hline(ds: pd.DataFrame, ax: Axes, col: str, color: str, label: str, **kwargs: Any) -> None:
+    if ds.empty:  # Plotting would fail
+        return
     ls = dict(bglinestyle)
     ls["color"] = color
     ds.plot(ax=ax, color=color, label=label, y=col, **kwargs)

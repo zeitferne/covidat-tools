@@ -42,7 +42,6 @@ def plt_admissions(
     splitcol: str = "Bundesland",
     showsum: bool = True,
     bigsum: bool = True,
-    show_older_estimates: bool = False,
 ) -> None:
     """Plot admissions per `splitcol`, and if `bigsum`, estimates for their sum in detail."""
     standstr = stamp(hist)
@@ -64,10 +63,9 @@ def plt_admissions(
     esti = calc_esti(
         sari.xs(sumname, level=splitcol)[pltcol],
         days=NDAYS_YEAR,
-        local_esti=show_older_estimates,
         definition_changes=definition_changes(pltcol),
     )
-    _plt_sum_estimate(esti, place, pltcol, name, standstr, show_older_estimates=show_older_estimates)
+    _plt_sum_estimate(esti, place, pltcol, name, standstr)
     _plt_correction_factors(esti, place, name)
     last = _last_values(esti, pltcol)
     _plt_growth(
@@ -131,9 +129,7 @@ def _plt_admissions_grid(
     cov.stampit(fig, DATASOURCE)
 
 
-def _plt_sum_estimate(
-    esti: EstiInfo, place: str, pltcol: str, name: str, standstr: str, *, show_older_estimates: bool
-) -> None:
+def _plt_sum_estimate(esti: EstiInfo, place: str, pltcol: str, name: str, standstr: str) -> None:
     fig, ax = plt.subplots(layout="constrained")
     fig.suptitle(f"Österreich: Gemeldete & Geschätzte SARI-{name} (aus Daten nach {place})")
 
@@ -142,9 +138,6 @@ def _plt_sum_estimate(
     ax.plot(last.reset_index("i_age", drop=True), marker="o", label="Aktueller Stand (bisher gemeldet)")
     prev = sariat.loc[sariat["FileDate"] == sariat["FileDate"].unique()[-2], pltcol]
     ax.plot(prev.reset_index("i_age", drop=True), marker=".", ls="--", label="Vorheriger Stand", color="C0")
-
-    if show_older_estimates:
-        _plt_older_estimates(ax, esti, pltcol)
 
     ax.fill_between(
         last.index.get_level_values("Datum"),
@@ -172,26 +165,6 @@ def _plt_sum_estimate(
     ax.set_facecolor((0, 0, 0, 0))
     cov.set_date_opts(ax)
     cov.stampit(fig, f"{DATASOURCE}, SARI: {standstr}")
-
-
-def _plt_older_estimates(ax: Axes, esti: EstiInfo, pltcol: str) -> None:
-    """Show how the last three reports would have been estimated. Needs `local_esti`."""
-    sariat = esti.change_single
-    for fd, sariat_fd in (
-        sariat.loc[sariat["FileDate"] >= sariat["FileDate"].unique()[-3]]
-        .sort_values("FileDate", kind="stable", ascending=False)
-        .groupby("FileDate", as_index=False, sort=False)
-    ):
-        sariat0 = sariat_fd.reset_index("i_age").sort_index()
-        first_esti = sariat0.index.max() - esti.esti_len * timedelta(7)
-        params: dict[str, Any] = {"color": "C1", "marker": "s", "lw": 0.5, "alpha": 0.7, "markersize": 4}
-        if fd == sariat["FileDate"].max():
-            params |= {"label": "Schätzung mit aktuellsten Quoten"}
-            locname = "Konservative Schätzung lt Beesley LJ et al. 2022 Eq(8)"
-        else:
-            locname = None
-        ax.plot(sariat0[pltcol] * sariat0["change_rel_cum"].loc[first_esti:], **params)
-        ax.plot(sariat0[pltcol] * sariat0["change_loc"].loc[first_esti:], color="k", marker="x", label=locname)
 
 
 def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:

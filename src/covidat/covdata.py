@@ -116,7 +116,6 @@ def calc_esti(
     sariat_s: pd.Series,
     *,
     days: int | None = None,
-    local_esti: bool = False,
     definition_changes: Sequence[pd.Timestamp] = (),
 ) -> EstiInfo:
     """Calculate by which factors reported values still change, depending on their age.
@@ -222,52 +221,6 @@ def calc_esti(
     change_cum_inner_r = _summarize_factors(sariat, "change_rel_cum").loc[lambda df: df.index.isin(change_cum_r.index)]
 
     sariat.sort_index(inplace=True)
-
-    if local_esti:
-        # Reporting factors using “local” real-time data ("conservative estimate")
-        # Equation (8) in Section 3.2 "Estimating reporting factors"from:
-        #
-        # Beesley LJ, Osthus D, Del Valle SY (2022)
-        # Addressing delayed case reporting in infectious disease forecast modeling.
-        # PLoS Comput Biol 18(6): e1010115.
-        # https://doi.org/10.1371/journal.pcbi.1010115
-
-        # Notation translation: t=date (week), d=i_age (lag)
-        compl_after_weeks = 8  # K
-
-        values = sariat[pltcol]
-        definition = sariat["definition"]
-
-        def calc_local_esti(date: pd.Timestamp, i_age: int) -> float:
-            fromdate = date - compl_after_weeks * timedelta(7)
-            todate = date - (i_age + 1) * timedelta(7)
-            daterng = pd.date_range(fromdate, todate, freq="W-MON")
-            # print(f"{date=} {i_age=} {fromdate=} {todate=}")
-            older = values.loc[pd.IndexSlice[i_age, fromdate:todate]]
-
-            if older.sum() == 0 or len(older) != len(daterng):
-                # print("short", older)
-                return np.nan
-            if definition.loc[(i_age, fromdate)] != definition.loc[(i_age, date)]:
-                return np.nan
-            ages = date - daterng  # type: ignore[operator]  # Missing in pandas-stubs
-            newidxs = list(zip(ages // pd.Timedelta(7, "D"), daterng, strict=True))
-            # print(f"{newidxs=}")
-            try:
-                newer = values.loc[newidxs]
-            except KeyError:
-                return np.nan  # TODO: There might be something broken with the indexes in case of gaps
-            if len(newer) != len(daterng):
-                return np.nan
-            # display(older.rename("older"), newer.rename("newer"))
-            return float(newer.sum() / older.sum())
-
-        # sariat.set_index(["i_age", "Datum"], inplace=True, verify_integrity=True)
-        # display(sariat)
-        for i_age in range(compl_after_weeks):
-            sariat.loc[i_age, "change_loc"] = (
-                sariat.loc[i_age].index.get_level_values("Datum").map(lambda dt: calc_local_esti(dt, i_age))  # noqa: B023
-            )
 
     return EstiInfo(
         change_single=sariat,

@@ -313,25 +313,6 @@ def test_changed_definition_of_influenza() -> None:
     assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
 
 
-def test_local_estimate_ignores_other_definitions() -> None:
-    changed = pd.Timestamp("2026-06-30", tz="UTC")
-
-    def adjust(fdate: pd.Timestamp, _week: pd.Timestamp, value: int) -> int:
-        return value if fdate >= changed else value // 2
-
-    reports = make_reports(pd.Series(100, index=WEEKS), adjust=adjust)
-
-    single = calc_esti(reports, local_esti=True, definition_changes=[changed]).change_single
-
-    local = single.loc[0].set_index("FileDate")["change_loc"]
-    n_mixed = 8  # Weeks compared
-    reports_after = local.loc[changed:]
-    assert reports_after.iloc[:n_mixed].isna().all()
-    assert reports_after.iloc[n_mixed:].notna().all()
-    # Same completeness before and after
-    assert reports_after.iloc[-1] == pytest.approx(local.loc[: changed - timedelta(1)].iloc[-1])
-
-
 def test_definition_changes_of_sums() -> None:
     assert sari.definition_changes("Aufnahmen") == []
     assert sari.definition_changes("COVID+Influenza") == sari.definition_changes("Influenza")

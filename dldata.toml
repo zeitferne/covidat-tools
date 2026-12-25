@@ -27,6 +27,18 @@ default_file_extension = ".csv"
   fname_format = "wienww_measles"
   default_file_extension = ".json"
 
+  # Internal data (Plotly) of the charts at https://abwasser.ages.at/de/
+  # The CSV downloads linked there (archive/csv/) have no data after November 2025.
+  [[dlsets]]
+  urls = [
+    "https://abwasser.ages.at/de/cache/plotly/sarscov2_development.json",
+    "https://abwasser.ages.at/de/cache/plotly/influenza_development.json",
+    "https://abwasser.ages.at/de/cache/plotly/rsv_development.json",
+    "https://abwasser.ages.at/de/cache/plotly/sarscov2_clades_barplot.json",
+    "https://abwasser.ages.at/de/cache/plotly/sarscov2_clades_streamgraph.json",
+  ]
+  dir = "covid/abwassermonitoring/ages"
+
   [[dlsets]]
   urls = [
     #"https://www.ages.at/fileadmin/Corona/Wochenbericht/Varianten_Verteilung.csv",
@@ -50,6 +62,20 @@ default_file_extension = ".csv"
     "https://www.ages.at/mensch/krankheit/krankheitserreger-von-a-bis-z/grippe",
   ]
   dir = "ages-epi-misc"
+
+  # Charts of the sentinel system, see
+  # https://viro.meduniwien.ac.at/forschung/virus-epidemiologie-2/ueberwachung-der-zirkulation-respiratorischer-viren-in-oesterreich/
+  # There are no data files, but values can be calculated from the bar heights. SentinelGraph has the number of samples
+  # and of detections of each virus, influenza those by subtype (without samples that are not subtyped), and
+  # InfluenzaBundeslaender those by state since the start of the season.
+  # Most other charts there only repeat these numbers, or those in the tables on the AGES page about influenza (above).
+  [[dlsets]]
+  urls = [
+    "https://viro.meduniwien.ac.at/fileadmin/content/OE/virologie/dokumente/Virus_Epidemiogie/RespiratorischeViren/SentinelGraph.svg",
+    "https://viro.meduniwien.ac.at/fileadmin/content/OE/virologie/dokumente/Virus_Epidemiogie/RespiratorischeViren/influenza.svg",
+    "https://viro.meduniwien.ac.at/fileadmin/content/OE/virologie/dokumente/Virus_Epidemiogie/Extern/InfluenzaBundeslaender.svg",
+  ]
+  dir = "meduniwien-sentinel"
 
   [[dlsets]]
   urls = [

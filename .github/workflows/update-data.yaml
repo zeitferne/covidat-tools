@@ -86,8 +86,7 @@ jobs:
                'data/covid/abwassermonitoring/natmon_01_latest.json' \
                'data/sozialversicherung-monatsberichte/Mb_*' \
                'data/statat-weekly-deaths/*_latest.*' \
-               'data/sari/*_latest.*' \
-               'data/covid/abwassermonitoring/wien/wienww_cov_latest.csv'
+               'data/sari/*_latest.*'
           then
             echo "updated=1" >> "$GITHUB_OUTPUT"
           fi

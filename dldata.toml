@@ -16,26 +16,20 @@ default_file_extension = ".csv"
   dir = "covid/abwassermonitoring/tirol"
   sortdir_fmt = "%Y"
 
+  # Internal data of the charts at https://www.wien.gv.at/gesundheit/abwassermonitoring
+  # The key "csv" has the data, for all viruses (except measles) in any of their charts.
+  # The CSV downloads used before (wienww_cov, wienww_flu, wienww_rsv) do not exist anymore.
   [[dlsets]]
   preset = "wienabwasser"
-  urls = [
-     "https://stp.wien.gv.at/viennaviz/anonymous/chart/2cbc142d-d1c0-4c43-89f4-54e4d9d5223e/dataSelection?includeBom=0",
-  ]
-  fname_format = "wienww_cov"
+  urls = ["https://stp.wien.gv.at/viennaviz/anonymous/chart/2cbc142d-d1c0-4c43-89f4-54e4d9d5223e/config"]
+  fname_format = "wienww_all"
+  default_file_extension = ".json"
 
   [[dlsets]]
   preset = "wienabwasser"
-  urls = [
-     "https://stp.wien.gv.at/viennaviz/anonymous/chart/2a37abdb-544a-445e-bfd6-a2e8ecbaacdf/dataSelection?includeBom=0",
-  ]
-  fname_format = "wienww_flu"
-
-  [[dlsets]]
-  preset = "wienabwasser"
-  urls = [
-     "https://stp.wien.gv.at/viennaviz/anonymous/chart/3bfafd07-8f89-47a7-877f-22d4ec4ac346/dataSelection?includeBom=0",
-  ]
-  fname_format = "wienww_rsv"
+  urls = ["https://stp.wien.gv.at/viennaviz/anonymous/chart/17bfeda1-ec9a-47a5-90e4-0e78782bd62d/config"]
+  fname_format = "wienww_measles"
+  default_file_extension = ".json"
 
   [[dlsets]]
   enable = false

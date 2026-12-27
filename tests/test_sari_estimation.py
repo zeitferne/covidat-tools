@@ -14,14 +14,13 @@ import pytest
 from matplotlib.axes import Axes
 
 from covidat import sari, sari_plots
-from covidat.covdata import EstiInfo, calc_esti, count_workdays_before_report
+from covidat.covdata import EstiInfo, _estimate_final, calc_esti, count_workdays_before_report
 from covidat.workdays import AustrianHolidays
 
 N_WEEKS = 40
 FIRST_WEEK = pd.Timestamp("2026-01-05")  # The reports include the start and end of daylight saving time
 REPORT_DELAY = timedelta(days=8, hours=7)  # From Monday of the newest week to the report on Tuesday
 MAX_ESTI_AGE = 10
-RANGE = ["low", "median", "high"]
 
 # Share of the final value that is known by age in weeks. Complete afterwards.
 COMPLETENESS = [0.4, 0.7, 0.8, 0.9]
@@ -32,7 +31,7 @@ WEEKS = pd.date_range(FIRST_WEEK, periods=N_WEEKS, freq="7D")
 
 # All are multiples of 100, so that the reported values are integers
 FINALS = pd.Series([100 * (2 + i % 5) for i in range(N_WEEKS)], index=WEEKS)
-FINALS_SMALL = pd.Series(10, index=WEEKS)  # Too small for `change_compl`
+FINALS_SMALL = pd.Series(10, index=WEEKS)
 
 
 # Weekly reports for more than two years, the last one after Whit Monday
@@ -67,17 +66,23 @@ def make_reports(
     return pd.Series(rows, name=name).rename_axis(["FileDate", "Datum"]).sort_index()
 
 
-def newest_estimate(esti: EstiInfo, name: str = "Aufnahmen") -> pd.Series:
-    """Get the estimates of the newest weeks. There are none for the oldest, as they have too few reports."""
-    last = sari_plots._last_values(esti, name)
-    return (last * esti.change_compl["median"]).droplevel("i_age").sort_index().tail(esti.esti_len)
+def newest_estimate(esti: EstiInfo) -> pd.Series:
+    """Get the estimates of the newest weeks."""
+    return esti.newest["estimate"].droplevel("i_age").sort_index().tail(esti.esti_len)
 
 
 def plot_line(reports: pd.Series, *, cum: bool = False) -> tuple[Axes, float]:
     esti = calc_esti(reports)
     _fig, ax = plt.subplots()
-    last = sari_plots._last_values(esti, str(reports.name))
-    ymax = sari_plots._plt_estimated_line(ax, last, esti, label="x", color=None, cum=cum, show_range=not cum)
+    ymax = sari_plots._plt_estimated_line(
+        ax,
+        esti.newest.droplevel("i_age"),
+        sari_plots._calc_n_prelim(esti),
+        label="x",
+        color=None,
+        cum=cum,
+        n_range=0 if cum else esti.esti_len,
+    )
     return ax, ymax
 
 
@@ -91,20 +96,12 @@ def line_data(ax: Axes, linestyle: str) -> pd.Series:
 
 
 @pytest.mark.parametrize("extra_days", [0, 1, 2], ids=["Tuesday", "Wednesday", "Thursday"])
-def test_recovers_true_factors(extra_days: int) -> None:
-    esti = calc_esti(make_reports(FINALS, delay=REPORT_DELAY + timedelta(extra_days)))
+@pytest.mark.parametrize("finals", [FINALS, FINALS_SMALL], ids=["large", "small"])
+def test_recovers_true_factors(finals: pd.Series, extra_days: int) -> None:
+    esti = calc_esti(make_reports(finals, delay=REPORT_DELAY + timedelta(extra_days)))
 
-    for stat in RANGE:
-        assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in ("median", "high"):
-        assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-
-
-def test_short_reports_do_not_change_fallback_range() -> None:
-    esti = calc_esti(make_reports(FINALS))
-
-    assert esti.change_agg_inner_cum["low"].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.factors["factor"].tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.factors["spread"].tolist() == [0] * len(TRUE_FACTORS)  # Less than expected by chance
 
 
 def test_estimates_final_values() -> None:
@@ -117,42 +114,75 @@ def test_estimates_final_values() -> None:
 def vary_completeness(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
     """Vary what is known in the first report of a week: 30%, 40% or 50%."""
     is_first = fdate.tz_localize(None) - week < timedelta(14)
-    return value + (WEEKS.get_loc(week) % 3 - 1) * 10 if is_first else value
+    return value + (WEEKS.get_loc(week) % 3 - 1) * (value // 4) if is_first else value
 
 
-def test_range_and_median_of_varying_completeness() -> None:
-    esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=vary_completeness))
+def test_spread_of_varying_completeness() -> None:
+    rng = np.random.default_rng(1)
+    share = pd.Series(0.4 * np.exp(rng.normal(0, 0.1, len(LONG_WEEKS))), index=LONG_WEEKS)
 
-    # Without the reports after Easter Monday and Whit Monday
-    known = [
-        30 + i % 3 * 10 for i, week in enumerate(WEEKS[:-MAX_ESTI_AGE]) if week + timedelta(8) not in AFTER_HOLIDAY
-    ]
-    assert len(known) == esti.change_compl.loc[0, "count"] == 28
-    logs = np.log(100 / np.array(known))
-    margin = 1.7033 * logs.std(ddof=1) * np.sqrt(1 + 1 / 28)  # t distribution with 27 degrees of freedom
-    expected = [np.exp(logs.mean() - margin), 100 / 40, np.exp(logs.mean() + margin)]
-    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx(expected, rel=1e-4)
-    assert esti.change_compl.loc[1, RANGE].tolist() == pytest.approx([100 / 70] * 3)
+    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+        return round(100_000 * share[week]) if fdate.tz_localize(None) - week < timedelta(14) else value
+
+    factors = calc_esti(make_reports(pd.Series(100_000, index=LONG_WEEKS[:-1]), adjust=adjust)).factors
+
+    assert factors.loc[0, "factor"] == pytest.approx(1 / 0.4, rel=0.03)
+    assert factors.loc[0, "spread"] == pytest.approx(0.1, rel=0.15)
+    assert factors["spread"].iloc[1:].tolist() == [0] * MAX_ESTI_AGE
+
+
+@pytest.mark.parametrize("expected_final", [1, 5, 30, 1000])
+@pytest.mark.parametrize("spread", [0, 0.1])
+def test_range_contains_final_values(expected_final: int, spread: float) -> None:
+    rng = np.random.default_rng(1)
+    n = 5000
+    final = rng.poisson(rng.uniform(0.5, 1.5, n) * expected_final)
+    share = np.clip(0.45 * np.exp(rng.normal(0, spread, n)), 0, 1)
+    reported = pd.Series(rng.binomial(final, share), index=pd.Index([0] * n, name="i_age"), dtype=float)
+
+    result = _estimate_final(reported, pd.DataFrame({"factor": [1 / 0.45], "spread": [spread]}))
+
+    in_range = ((final >= result["low"]) & (final <= result["high"])).mean()
+    assert in_range > 0.88
+    # Small values have no range of whole numbers with exactly 90%, so it is more
+    if expected_final >= 1000:
+        assert in_range < 0.92
+
+
+def test_range_is_relatively_wider_for_small_values() -> None:
+    small, large = (calc_esti(make_reports(finals)).newest.iloc[0] for finals in (FINALS_SMALL, FINALS))
+
+    assert small["high"] / small["low"] > 1.5 * large["high"] / large["low"]
+
+
+def test_range_allows_for_missing_values_if_none_are_reported() -> None:
+    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+        return 0 if fdate.tz_localize(None) - week < timedelta(14) and week == WEEKS[-1] else value
+
+    newest = calc_esti(make_reports(FINALS_SMALL, adjust=adjust)).newest.iloc[0]
+
+    assert newest["reported"] == newest["estimate"] == newest["low"] == 0
+    assert newest["high"] > 0
 
 
 def test_range_is_wider_with_few_reports() -> None:
-    def width(n_weeks: int) -> float:
-        factors = calc_esti(make_reports(pd.Series(100, index=WEEKS[:n_weeks]), adjust=vary_completeness)).change_compl
-        return float(np.log(factors.loc[0, "high"] / factors.loc[0, "low"]))
+    def spread(n_weeks: int) -> float:
+        reports = make_reports(pd.Series(100_000, index=WEEKS[:n_weeks]), adjust=vary_completeness)
+        return float(calc_esti(reports).factors.loc[0, "spread"])
 
-    # 4, 6 and 28 comparable reports
-    assert width(14) > 1.2 * width(17)
-    assert width(17) > 1.2 * width(N_WEEKS)
+    # Multiples of 3 weeks, so that completeness varies equally
+    assert spread(15) > 1.2 * spread(18)
+    assert spread(18) > 1.2 * spread(N_WEEKS)
 
 
-def test_single_unusual_report_has_limited_influence_on_range() -> None:
+def test_single_unusual_report_has_limited_influence() -> None:
     def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
         return value // 2 if week == WEEKS[10] and fdate.tz_localize(None) - week < timedelta(14) else value
 
     esti = calc_esti(make_reports(FINALS, adjust=adjust))
 
-    assert esti.change_compl.loc[0, "median"] == pytest.approx(TRUE_FACTORS[0])
-    assert esti.change_compl.loc[0, "high"] < 1.3 * TRUE_FACTORS[0]  # The unusual one is twice as high
+    assert esti.factors.loc[0, "factor"] == pytest.approx(TRUE_FACTORS[0], rel=0.02)
+    assert esti.factors.loc[0, "spread"] < 0.1  # The unusual one is twice as high
 
 
 def know_less_after_holiday(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
@@ -164,42 +194,31 @@ def know_less_after_holiday(fdate: pd.Timestamp, week: pd.Timestamp, value: int)
 def test_report_after_holiday_uses_only_such_reports() -> None:
     esti = calc_esti(make_reports(LONG_FINALS, adjust=know_less_after_holiday), days=380)
 
-    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([TRUE_FACTORS[0] * 2] * 3)
-    # Reports until 2026-03-10 are old enough
-    assert esti.change_compl.loc[0, "count"] == 6
-    assert esti.change_compl["median"].loc[1:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS[1:])
+    assert esti.factors["factor"].tolist() == pytest.approx([TRUE_FACTORS[0] * 2, *TRUE_FACTORS[1:]])
     assert newest_estimate(esti).tolist() == pytest.approx([100] * MAX_ESTI_AGE)
 
 
-def test_usual_report_ignores_those_after_holiday() -> None:
-    esti = calc_esti(make_reports(LONG_FINALS[:-1], adjust=know_less_after_holiday), days=380)
+@pytest.mark.parametrize("final", [10, 100])
+def test_usual_report_ignores_those_after_holiday(final: int) -> None:
+    finals = pd.Series(final, index=LONG_WEEKS[:-1])
 
-    assert esti.change_compl.loc[0, RANGE].tolist() == pytest.approx([TRUE_FACTORS[0]] * 3)
-    assert newest_estimate(esti).tolist() == pytest.approx([100] * MAX_ESTI_AGE)
+    esti = calc_esti(make_reports(finals, adjust=know_less_after_holiday), days=380)
+
+    assert esti.factors["factor"].tolist() == pytest.approx(TRUE_FACTORS)
+    assert newest_estimate(esti).tolist() == pytest.approx([final] * MAX_ESTI_AGE)
 
 
 def test_report_after_holiday_without_comparable_ones_has_no_estimate() -> None:
-    # The only comparable report is from 2025-12-09, others are too new
+    # The only comparable reports are from 2025-12-09 and 2026-04-07
     esti = calc_esti(make_reports(LONG_FINALS["2025-06-09":], adjust=know_less_after_holiday))
 
-    for factors in (esti.change_compl["median"], esti.change_agg_cum, esti.change_agg_inner_cum["median"]):
-        assert factors.index.min() == 2
-        assert factors.loc[2:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS[2:])
+    assert esti.factors["factor"].iloc[:2].isna().all()
+    assert esti.factors["factor"].iloc[2:].tolist() == pytest.approx(TRUE_FACTORS[2:])
+    assert esti.newest[["low", "estimate", "high"]].iloc[:2].isna().all(axis=None)
+    assert esti.newest.iloc[2:].notna().all(axis=None)
 
 
-def test_fallback_ignores_reports_after_holiday() -> None:
-    finals = pd.Series(10, index=LONG_WEEKS[:-1])
-    reports = make_reports(finals, adjust=know_less_after_holiday)
-
-    esti = calc_esti(reports, days=380)
-
-    assert esti.change_compl.empty
-    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in RANGE:
-        assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-
-
-def test_fallback_includes_late_additions_to_few_weeks() -> None:
+def test_includes_late_additions_to_few_weeks() -> None:
     def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
         """Report only 80% for every third week, until it is complete at an age of 6 weeks."""
         is_late = WEEKS.get_loc(week) % 3 == 0 and fdate.tz_localize(None) - week < timedelta(7 * 7)
@@ -207,20 +226,39 @@ def test_fallback_includes_late_additions_to_few_weeks() -> None:
 
     esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=adjust))
 
-    late_factor = 1.25 ** (12 / 34)  # 12 of the 34 weeks that were reported at an age of 6 weeks
+    # 12 of the 34 weeks that were reported at an age of 6 weeks
+    late_factor = 34 / (34 - 12 * 0.2)
     expected = [f * late_factor if age < 6 else f for age, f in enumerate(TRUE_FACTORS)]
-    assert esti.change_agg_cum.tolist() == pytest.approx(expected)
+    assert esti.factors["factor"].tolist() == pytest.approx(expected)
 
 
-def test_too_few_changes_have_no_fallback_factors() -> None:
+def test_includes_additions_after_ten_weeks() -> None:
     def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
-        """Only report the newest week at once for two of the weeks."""
-        return 0 if fdate.tz_localize(None) - week < timedelta(14) and week not in WEEKS[20:22] else value
+        return value * 9 // 10 if fdate.tz_localize(None) - week < timedelta(7 * 15) else value
 
-    esti = calc_esti(make_reports(FINALS_SMALL, adjust=adjust))
+    esti = calc_esti(make_reports(pd.Series(1000, index=WEEKS), adjust=adjust))
 
-    assert esti.change_agg_cum.index.min() == 1
-    assert esti.change_agg_inner_cum.index.min() == 1
+    assert esti.factors["factor"].tolist() == pytest.approx([f / 0.9 for f in TRUE_FACTORS])
+
+
+def test_includes_weeks_first_reported_as_zero() -> None:
+    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+        """Report the newest week only every second time."""
+        return 0 if fdate.tz_localize(None) - week < timedelta(14) and WEEKS.get_loc(week) % 2 else value
+
+    esti = calc_esti(make_reports(FINALS_SMALL[:-1], adjust=adjust))
+
+    # The reports after Easter Monday and Whit Monday are ignored
+    is_known = [i % 2 == 0 for i, week in enumerate(WEEKS[:-2]) if week + timedelta(8) not in AFTER_HOLIDAY]
+    expected = TRUE_FACTORS[0] * len(is_known) / sum(is_known)
+    assert esti.factors.loc[0, "factor"] == pytest.approx(expected)
+
+
+def test_too_few_reports_have_no_estimate() -> None:
+    esti = calc_esti(make_reports(FINALS[:MAX_ESTI_AGE]))
+
+    assert esti.factors["factor"].isna().all()
+    assert esti.newest["estimate"].isna().all()
 
 
 def test_days_limit_returned_weeks() -> None:
@@ -229,7 +267,7 @@ def test_days_limit_returned_weeks() -> None:
     esti = calc_esti(reports, days=380)
 
     expected = sari.limit_dates(reports.to_frame(), days=380).index.unique("Datum")
-    assert esti.change_single.index.unique("Datum").sort_values().equals(expected.sort_values())
+    assert esti.reports.index.unique("Datum").sort_values().equals(expected.sort_values())
 
 
 @pytest.mark.parametrize(
@@ -284,28 +322,10 @@ def test_warning_about_report_date(
         assert message in record.getMessage()
 
 
-def test_skipped_reports_do_not_change_main_factors() -> None:
+def test_skipped_reports_do_not_change_factors() -> None:
     esti = calc_esti(make_reports(FINALS, skip=(20, 21, 22)))
 
-    for stat in RANGE:
-        assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-
-
-def test_skipped_reports_do_not_change_fallback_factors() -> None:
-    esti = calc_esti(make_reports(FINALS, skip=(20, 21, 22)))
-
-    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
-    for stat in RANGE:
-        assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-
-
-def test_first_reported_as_zero() -> None:
-    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
-        return 0 if week == WEEKS[10] and fdate.tz_localize(None) - week < timedelta(14) else value
-
-    esti = calc_esti(make_reports(FINALS, adjust=adjust))
-
-    assert np.isfinite(esti.change_compl).all(axis=None)
+    assert esti.factors["factor"].tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_changed_definition_of_influenza() -> None:
@@ -320,11 +340,9 @@ def test_changed_definition_of_influenza() -> None:
 
     esti = calc_esti(reports, definition_changes=[changed])
 
-    estimate = newest_estimate(esti, "Influenza")
+    estimate = newest_estimate(esti)
     assert estimate.tolist() == pytest.approx(FINALS[estimate.index].tolist())
-    for stat in RANGE:
-        assert esti.change_compl[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
-    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
+    assert esti.factors["factor"].tolist() == pytest.approx(TRUE_FACTORS)
 
 
 def test_definition_changes_of_sums() -> None:
@@ -333,18 +351,10 @@ def test_definition_changes_of_sums() -> None:
     assert len(sari.definition_changes("Sonstige")) == 2
 
 
-def test_small_values_only_have_fallback_factors() -> None:
-    esti = calc_esti(make_reports(FINALS_SMALL))
-
-    assert esti.change_compl.empty
-    assert esti.change_agg_cum.tolist() == pytest.approx(TRUE_FACTORS)
-
-
 def test_no_admissions_have_no_factors() -> None:
     esti = calc_esti(make_reports(pd.Series(0, index=WEEKS)))
 
-    assert esti.change_compl.empty
-    assert esti.change_agg_inner_cum.empty
+    assert esti.factors["factor"].isna().all()
 
 
 # --- Lines
@@ -363,30 +373,17 @@ def test_solid_line_has_only_reliable_weeks() -> None:
 
 
 @pytest.mark.parametrize("cum", [False, True])
-def test_line_shows_final_values(cum: bool) -> None:  # noqa: FBT001
-    ax, ymax = plot_line(make_reports(FINALS), cum=cum)
+@pytest.mark.parametrize("finals", [FINALS, FINALS_SMALL], ids=["large", "small"])
+def test_line_shows_final_values(finals: pd.Series, cum: bool) -> None:  # noqa: FBT001
+    ax, ymax = plot_line(make_reports(finals), cum=cum)
 
     solid = line_data(ax, "-")
     dashed = line_data(ax, "--")
     assert solid.index.union(dashed.index).equals(WEEKS)
-    expected = FINALS.cumsum() if cum else FINALS
+    expected = finals.cumsum() if cum else finals
     for line in (solid, dashed):
         assert line.tolist() == pytest.approx(expected[line.index].tolist())
     assert ymax == pytest.approx(expected.max())
-
-
-def test_fallback_line_shows_final_values() -> None:
-    ax, _ymax = plot_line(make_reports(FINALS_SMALL))
-
-    fallback = line_data(ax, ":")
-    assert fallback.index[0] == WEEKS[-1]
-    assert fallback.tolist() == pytest.approx(FINALS_SMALL[fallback.index].tolist())
-
-
-def test_cumulative_fallback_line_ends_at_total() -> None:
-    ax, _ymax = plot_line(make_reports(FINALS_SMALL), cum=True)
-
-    assert line_data(ax, ":").iloc[0] == pytest.approx(FINALS_SMALL.sum())
 
 
 @pytest.mark.parametrize("cum", [False, True])
@@ -395,7 +392,7 @@ def test_weeks_without_factors_are_not_shown(cum: bool) -> None:  # noqa: FBT001
 
     ax, ymax = plot_line(reports, cum=cum)
 
-    for style in ("-", "--", ":"):
+    for style in ("-", "--"):
         line = line_data(ax, style)
         is_unknown = line.index >= LONG_WEEKS[-2]
         assert line[is_unknown].isna().all()
@@ -411,40 +408,32 @@ def test_detailed_plots_without_factors_for_newest_weeks() -> None:
     sari_plots.plt_admissions(hist, "Ort", estimate=True)
 
     _grid, estimate_fig, _factors, growth_fig = (plt.figure(n) for n in plt.get_fignums())
-    (line,) = [ln for ln in estimate_fig.axes[0].get_lines() if ln.get_label() == "Schätzung mit Medianquote"]
+    (line,) = [ln for ln in estimate_fig.axes[0].get_lines() if ln.get_label() == "Schätzung"]
     estimate = pd.Series(np.asarray(line.get_ydata()), index=pd.DatetimeIndex(np.asarray(line.get_xdata())))
     assert estimate[: LONG_WEEKS[-3]].tolist() == pytest.approx([100] * len(estimate[: LONG_WEEKS[-3]]))
     assert estimate[LONG_WEEKS[-2] :].isna().all()
     assert "nan" not in growth_fig.axes[0].texts[0].get_text()
 
 
-def test_growth_of_varying_completeness() -> None:
-    esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=vary_completeness))
+def test_growth_of_final_values() -> None:
+    esti = calc_esti(make_reports(FINALS))
 
-    growth = sari_plots._calc_growth(sari_plots._last_values(esti, "Aufnahmen"), esti)
+    growth = sari_plots._calc_growth(esti)
 
-    # Only the newest week varies, so its range is the same as that of the estimate, but relative to the previous week
-    newest = sari_plots._last_values(esti, "Aufnahmen").xs(0, level="i_age").iloc[0]
-    factors = esti.change_compl.loc[0]
-    assert growth["growth"].iloc[-1] == pytest.approx(newest * factors["median"] / 100)
-    assert growth["low"].iloc[-1] == pytest.approx(newest * factors["low"] / 100)
-    assert growth["high"].iloc[-1] == pytest.approx(newest * factors["high"] / 100)
-    assert growth["growth"].iloc[1:-1].tolist() == pytest.approx([1] * (N_WEEKS - 2))
+    assert growth["growth"].iloc[1:].tolist() == pytest.approx((FINALS / FINALS.shift()).iloc[1:].tolist())
     assert growth["low"].notna().sum() == growth["high"].notna().sum() == esti.esti_len
 
 
 def test_growth_range_combines_both_weeks() -> None:
     esti = calc_esti(make_reports(FINALS))
-    factors = esti.change_compl.assign(
-        low=lambda df: df["median"] / np.exp(0.3), high=lambda df: df["median"] * np.exp(0.4)
-    )
-    esti = replace(esti, change_compl=factors)
+    estimate = esti.newest["estimate"]
+    newest = esti.newest.assign(low=estimate / np.exp(0.3), high=estimate * np.exp(0.4))
 
-    newest = sari_plots._calc_growth(sari_plots._last_values(esti, "Aufnahmen"), esti).iloc[-1]
+    growth = sari_plots._calc_growth(replace(esti, newest=newest)).iloc[-1]
 
     # Errors of 0.3 and 0.4 in opposite directions
-    assert np.log(newest["high"] / newest["growth"]) == pytest.approx(0.5)
-    assert np.log(newest["growth"] / newest["low"]) == pytest.approx(0.5)
+    assert np.log(growth["high"] / growth["growth"]) == pytest.approx(0.5)
+    assert np.log(growth["growth"] / growth["low"]) == pytest.approx(0.5)
 
 
 @pytest.mark.parametrize(("low", "is_shown"), [(1.1, True), (0.9, False)])

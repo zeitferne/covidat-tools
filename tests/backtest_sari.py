@@ -5,9 +5,6 @@ Needs the real data in `COVAT_DATA_ROOT`, so this is not run by pytest. Use `mak
 The values from the newest report are treated as final, or if a diagnosis was redefined in the meantime, those from the
 last report before that.
 
-The estimates from the fallback factors are shown for all weeks (`fb_*`), although the plots only use them if there are
-no others. This is mostly the case for small values, use a lower `--min-final` to include these.
-
 The second table rates the ranges as shown in the plots, by the reported value. It includes all weeks, as `--min-final`
 would leave out those where a small reported value was a good estimate. Everything there is relative to the sum of the
 final values, and lower is better:
@@ -23,7 +20,7 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 
-from covidat import sari, sari_plots
+from covidat import sari
 from covidat.covdata import calc_esti
 
 COLUMNS = ["Aufnahmen", *sari.DIAGNOSES]
@@ -46,21 +43,15 @@ def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
             final = data[col].xs(max(fd for fd in fdates if not any(fdate < c <= fd for c in changes)))
             final = final[final.index <= final.index.max() - timedelta(7 * MIN_AGE_OF_FINAL)]
             esti = calc_esti(known[col], days=sari.NDAYS, definition_changes=changes)
-            last = sari_plots._last_values(esti, col)
-            result = pd.DataFrame({"reported": last}).join(esti.change_compl[["low", "median", "high"]], on="i_age")
-            result = result.join(esti.change_agg_cum.rename("fallback"), on="i_age")
-            result = result.join(esti.change_agg_inner_cum[["low", "high"]].add_prefix("fallback_"), on="i_age")
-            result = result.reset_index().loc[lambda df: df["i_age"] <= max_age]
+            result = esti.newest.reset_index().loc[lambda df: df["i_age"] <= max_age]
             results.append(result.assign(diagnosis=col, final=result["Datum"].map(final)))
     return pd.concat(results, ignore_index=True).dropna(subset=["reported", "final"])
 
 
 def summarize(results: pd.DataFrame) -> pd.DataFrame:
     """Values are relative to the final value, so 1 is a perfect estimate."""
-    factors = results[["low", "median", "high"]].replace([np.inf, -np.inf], np.nan)
-    low, estimate, high = (factors[c] * results["reported"] / results["final"] for c in factors.columns)
+    low, estimate, high = (results[c] / results["final"] for c in ("low", "estimate", "high"))
     rel = results[["diagnosis", "i_age"]].assign(
-        fallback=results["fallback"] * results["reported"] / results["final"],
         reported=results["reported"] / results["final"],
         estimate=estimate,
         in_range=((low <= 1) & (high >= 1)).astype(float).where(low.notna() & high.notna()),
@@ -75,10 +66,6 @@ def summarize(results: pd.DataFrame) -> pd.DataFrame:
             "median": grouped["estimate"].median(),
             "q90": grouped["estimate"].quantile(0.9),
             "in_range": grouped["in_range"].mean(),
-            "fb_n": grouped["fallback"].count(),
-            "fb_q10": grouped["fallback"].quantile(0.1),
-            "fb_median": grouped["fallback"].median(),
-            "fb_q90": grouped["fallback"].quantile(0.9),
         }
     )
 
@@ -86,10 +73,7 @@ def summarize(results: pd.DataFrame) -> pd.DataFrame:
 def summarize_ranges(results: pd.DataFrame) -> pd.DataFrame:
     """Rate the estimates and ranges by age and reported value, see the module docstring."""
     reported, final = results["reported"], results["final"]
-    estimate = reported * results["median"].fillna(results["fallback"])
-    # Rounded outwards, as there are only whole admissions
-    low = np.floor(reported * results["low"].fillna(results["fallback_low"]))
-    high = np.ceil(reported * results["high"].fillna(results["fallback_high"]))
+    estimate, low, high = results["estimate"], results["low"], results["high"]
     has_range = low.notna() & high.notna() & estimate.notna()
     width = high - low
     outside = (low - final).clip(lower=0) + (final - high).clip(lower=0)

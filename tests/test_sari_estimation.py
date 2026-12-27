@@ -198,6 +198,19 @@ def test_fallback_ignores_reports_after_holiday() -> None:
         assert esti.change_agg_inner_cum[stat].loc[:MAX_ESTI_AGE].tolist() == pytest.approx(TRUE_FACTORS)
 
 
+def test_fallback_includes_late_additions_to_few_weeks() -> None:
+    def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
+        """Report only 80% for every third week, until it is complete at an age of 6 weeks."""
+        is_late = WEEKS.get_loc(week) % 3 == 0 and fdate.tz_localize(None) - week < timedelta(7 * 7)
+        return value * 4 // 5 if is_late else value
+
+    esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=adjust))
+
+    late_factor = 1.25 ** (12 / 34)  # 12 of the 34 weeks that were reported at an age of 6 weeks
+    expected = [f * late_factor if age < 6 else f for age, f in enumerate(TRUE_FACTORS)]
+    assert esti.change_agg_cum.tolist() == pytest.approx(expected)
+
+
 def test_too_few_changes_have_no_fallback_factors() -> None:
     def adjust(fdate: pd.Timestamp, week: pd.Timestamp, value: int) -> int:
         """Only report the newest week at once for two of the weeks."""

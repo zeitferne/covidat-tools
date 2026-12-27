@@ -64,7 +64,7 @@ class EstiInfo:
 
     change_single: pd.DataFrame
     change_compl: pd.DataFrame
-    # Fallback (chain ladder): median factors, and their range
+    # Fallback (chain ladder): typical factors, and their range
     change_agg_cum: pd.Series[float]
     change_agg_inner_cum: pd.DataFrame
     esti_len: int
@@ -76,9 +76,10 @@ def count_workdays_before_report(fdates: pd.DatetimeIndex, newest_weeks: pd.Date
 
 
 def _summarize_factors(sariat: pd.DataFrame, col: str) -> pd.DataFrame:
-    """Get the median by age, and the 90% prediction interval if factors have a log-normal distribution.
+    """Get averages by age, and the 90% prediction interval if factors have a log-normal distribution.
 
-    Unlike quantiles of the factors, the interval gets wider if there are only few of them.
+    Unlike quantiles of the factors, the interval gets wider if there are only few of them. The median is robust against
+    outliers. Use the geometric mean for factors that are multiplied with those of other ages, see `calc_esti`.
     """
     factors = sariat[col].groupby("i_age")
     count = factors.count().loc[lambda n: n >= _MIN_REPORTS_FOR_FACTORS].sort_index()
@@ -90,6 +91,7 @@ def _summarize_factors(sariat: pd.DataFrame, col: str) -> pd.DataFrame:
             "low": np.exp(center - margin),
             "median": factors.median()[count.index],
             "high": np.exp(center + margin),
+            "geo_mean": np.exp(center),
             "count": count,
         }
     )
@@ -123,7 +125,8 @@ def calc_esti(
     `change_compl` compares reported with final values directly. If there are too few large enough final values,
     `change_agg_cum` is the fallback. This is the chain ladder method, which insurers use for claims that are reported
     late: It multiplies the typical changes from each report to the next ("age-to-age" or "development factors"). Unlike
-    usual there, these are medians and not averages weighted by volume, so that they are robust against outliers.
+    usual there, these are geometric means and not averages weighted by volume. Medians would be too low: Most weeks do
+    not change anymore after some time, so the median is 1, and the product would not include the few late additions.
 
     Only the weeks of the last `days` are used and returned. Nevertheless, pass all reports, as older ones are
     needed if there was no working day before the newest report.
@@ -207,7 +210,7 @@ def calc_esti(
     )
     # display(sariat)
 
-    change_rel_r = _summarize_factors(sariat, "change_rel")["median"]
+    change_rel_r = _summarize_factors(sariat, "change_rel")["geo_mean"]
     if newest_without_workday:
         # The factors are from usual reports, so they are far too low for these weeks
         change_rel_r = change_rel_r.loc[_N_WEEKS_AFFECTED_BY_WORKDAYS:]

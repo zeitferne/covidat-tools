@@ -4,6 +4,9 @@ Needs the real data in `COVAT_DATA_ROOT`, so this is not run by pytest. Use `mak
 
 The values from the newest report are treated as final, or if a diagnosis was redefined in the meantime, those from the
 last report before that.
+
+The estimates from the fallback factors are shown for all weeks (`fb_*`), although the plots only use them if there are
+no others. This is mostly the case for small values, use a lower `--min-final` to include these.
 """
 
 import argparse
@@ -16,12 +19,12 @@ from covidat import sari, sari_plots
 from covidat.covdata import calc_esti
 
 COLUMNS = ["Aufnahmen", *sari.DIAGNOSES]
-MIN_FINAL = 30  # Relative errors of smaller values are mostly noise
+DEFAULT_MIN_FINAL = 30  # Relative errors of smaller values are mostly noise
 MIN_AGE_OF_FINAL = 10  # Weeks until the values are regarded as final
 MIN_HISTORY = 60  # Reports needed before the first estimate, more than a year
 
 
-def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
+def backtest(hist: pd.DataFrame, max_age: int, min_final: int) -> pd.DataFrame:
     """Estimate from each report, using only that and older ones."""
     data = hist[COLUMNS].groupby(["FileDate", "Datum"]).sum()
     fdates = data.index.unique("FileDate").sort_values()
@@ -35,9 +38,10 @@ def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
             esti = calc_esti(known[col], days=sari_plots.NDAYS_YEAR, definition_changes=changes)
             last = sari_plots._last_values(esti, col)
             result = pd.DataFrame({"reported": last}).join(esti.change_compl[["low", "median", "high"]], on="i_age")
+            result = result.join(esti.change_agg_cum.rename("fallback"), on="i_age")
             result = result.reset_index().loc[lambda df: df["i_age"] <= max_age]
             results.append(result.assign(diagnosis=col, final=result["Datum"].map(final)))
-    return pd.concat(results, ignore_index=True).loc[lambda df: df["final"] >= MIN_FINAL]
+    return pd.concat(results, ignore_index=True).loc[lambda df: df["final"] >= min_final]
 
 
 def summarize(results: pd.DataFrame) -> pd.DataFrame:
@@ -45,6 +49,7 @@ def summarize(results: pd.DataFrame) -> pd.DataFrame:
     factors = results[["low", "median", "high"]].replace([np.inf, -np.inf], np.nan)
     low, estimate, high = (factors[c] * results["reported"] / results["final"] for c in factors.columns)
     rel = results[["diagnosis", "i_age"]].assign(
+        fallback=results["fallback"] * results["reported"] / results["final"],
         reported=results["reported"] / results["final"],
         estimate=estimate,
         in_range=((low <= 1) & (high >= 1)).astype(float).where(low.notna() & high.notna()),
@@ -59,6 +64,10 @@ def summarize(results: pd.DataFrame) -> pd.DataFrame:
             "median": grouped["estimate"].median(),
             "q90": grouped["estimate"].quantile(0.9),
             "in_range": grouped["in_range"].mean(),
+            "fb_n": grouped["fallback"].count(),
+            "fb_q10": grouped["fallback"].quantile(0.1),
+            "fb_median": grouped["fallback"].median(),
+            "fb_q90": grouped["fallback"].quantile(0.9),
         }
     )
 
@@ -67,12 +76,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--state", help="only use this state, e.g. Wien")
     parser.add_argument("--max-age", type=int, default=3, help="highest age in weeks to show (default: %(default)s)")
+    parser.add_argument(
+        "--min-final",
+        type=int,
+        default=DEFAULT_MIN_FINAL,
+        help="ignore weeks with smaller final values, at least 1 (default: %(default)s)",
+    )
     args = parser.parse_args()
+    if args.min_final < 1:
+        parser.error("--min-final must be at least 1")
 
     hist = sari.load_by_hospital()
     if args.state:
         hist = hist.xs(args.state, level="Bundesland")
-    print(summarize(backtest(hist, args.max_age)).round(2).to_string())
+    print(summarize(backtest(hist, args.max_age, args.min_final)).round(2).to_string())
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ Tests marked as `xfail` show known bugs, see TODO.md. Remove the mark when fixin
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 
 import matplotlib.pyplot as plt
@@ -415,6 +416,45 @@ def test_detailed_plots_without_factors_for_newest_weeks() -> None:
     assert estimate[: LONG_WEEKS[-3]].tolist() == pytest.approx([100] * len(estimate[: LONG_WEEKS[-3]]))
     assert estimate[LONG_WEEKS[-2] :].isna().all()
     assert "nan" not in growth_fig.axes[0].texts[0].get_text()
+
+
+def test_growth_of_varying_completeness() -> None:
+    esti = calc_esti(make_reports(pd.Series(100, index=WEEKS), adjust=vary_completeness))
+
+    growth = sari_plots._calc_growth(sari_plots._last_values(esti, "Aufnahmen"), esti)
+
+    # Only the newest week varies, so its range is the same as that of the estimate, but relative to the previous week
+    newest = sari_plots._last_values(esti, "Aufnahmen").xs(0, level="i_age").iloc[0]
+    factors = esti.change_compl.loc[0]
+    assert growth["growth"].iloc[-1] == pytest.approx(newest * factors["median"] / 100)
+    assert growth["low"].iloc[-1] == pytest.approx(newest * factors["low"] / 100)
+    assert growth["high"].iloc[-1] == pytest.approx(newest * factors["high"] / 100)
+    assert growth["growth"].iloc[1:-1].tolist() == pytest.approx([1] * (N_WEEKS - 2))
+    assert growth["low"].notna().sum() == growth["high"].notna().sum() == esti.esti_len
+
+
+def test_growth_range_combines_both_weeks() -> None:
+    esti = calc_esti(make_reports(FINALS))
+    factors = esti.change_compl.assign(
+        low=lambda df: df["median"] / np.exp(0.3), high=lambda df: df["median"] * np.exp(0.4)
+    )
+    esti = replace(esti, change_compl=factors)
+
+    newest = sari_plots._calc_growth(sari_plots._last_values(esti, "Aufnahmen"), esti).iloc[-1]
+
+    # Errors of 0.3 and 0.4 in opposite directions
+    assert np.log(newest["high"] / newest["growth"]) == pytest.approx(0.5)
+    assert np.log(newest["growth"] / newest["low"]) == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(("low", "is_shown"), [(1.1, True), (0.9, False)])
+def test_doubling_time_is_only_shown_for_clear_growth(low: float, is_shown: bool) -> None:  # noqa: FBT001
+    growth = pd.DataFrame({"low": low, "growth": 1.2, "high": 1.5}, index=WEEKS)
+
+    sari_plots._plt_growth(growth, "", "")
+
+    (text,) = plt.gca().texts
+    assert ("×2 in 27 T" in text.get_text()) == is_shown
 
 
 def test_admissions_by_state_count_patients_once() -> None:

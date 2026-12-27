@@ -66,11 +66,7 @@ def plt_admissions(
     _plt_sum_estimate(esti, place, pltcol, name, standstr)
     _plt_correction_factors(esti, place, name)
     last = _last_values(esti, pltcol)
-    _plt_growth(
-        _apply_factors(last, esti.change_compl["median"], esti).reset_index("i_age", drop=True).sort_index(),
-        f"Österreich: Geschätzte SARI-{name}",
-        standstr,
-    )
+    _plt_growth(_calc_growth(last, esti), f"Österreich: Geschätzte SARI-{name}", standstr)
     # display(sariat)
 
 
@@ -182,6 +178,31 @@ def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
     # display(esti.change_compl.style.set_caption(pltcol))
 
 
+def _calc_growth(last: pd.Series[float], esti: EstiInfo) -> pd.DataFrame:
+    """Get the estimated growth compared to the previous week, and its range where values are not final yet.
+
+    The range combines those of both weeks, assuming that their errors are independent.
+    """
+    known = last.where(last > 0)
+    estimates = pd.DataFrame(
+        {stat: _apply_factors(known, esti.change_compl[stat], esti) for stat in ("low", "median", "high")}
+    )
+    logs = cast(pd.DataFrame, np.log(estimates.droplevel("i_age").sort_index()))
+    logs = logs.loc[: logs["median"].last_valid_index()]  # The newest may have no estimate
+    growth = logs["median"].diff()
+    up = logs["high"] - logs["median"]
+    down = logs["median"] - logs["low"]
+    is_new = logs.index.isin(last.index.get_level_values("Datum")[: esti.esti_len])
+    log_growth = pd.DataFrame(
+        {
+            "low": (growth - np.hypot(down, up.shift())).where(is_new),
+            "growth": growth,
+            "high": (growth + np.hypot(up, down.shift())).where(is_new),
+        }
+    )
+    return cast(pd.DataFrame, np.exp(log_growth))
+
+
 def _doubling_time(g: float) -> float:
     return float(np.log(2) / np.log(g))
 
@@ -198,13 +219,13 @@ def _fmt_growth_y(v: float, _pos: object = None) -> str:
     return f"×{v + 1:.2f}" if v >= 0 else f"÷{-v + 1:.2f}"
 
 
-def _plt_growth(data: pd.Series[float], ttl: str, standstr: str) -> None:
+def _plt_growth(growth: pd.DataFrame, ttl: str, standstr: str) -> None:
     fig, ax = plt.subplots()
     color = sns.color_palette(n_colors=1)[0]
 
-    data = data.loc[: data.last_valid_index()]  # The newest may have no estimate
-    gchange = data / data.shift()
-    change = _growth_to_y(gchange)
+    change = _growth_to_y(growth["growth"])
+    low = _growth_to_y(growth["low"])
+    high = _growth_to_y(growth["high"])
     ax.axhline(0, color="k", lw=1, zorder=1)
     bar_args: dict[str, Any] = {
         "zorder": 2,
@@ -230,20 +251,41 @@ def _plt_growth(data: pd.Series[float], ttl: str, standstr: str) -> None:
         label="Steigend",
         **bar_args,
     )
-    valdates = data.loc[data.first_valid_index() :].index
+    ax.errorbar(
+        change.index,
+        change,
+        yerr=[change - low, high - change],
+        fmt="none",
+        ecolor="k",
+        elinewidth=1,
+        capsize=2,
+        label=_RANGE_LABEL,
+        zorder=3,
+    )
+    valdates = change.loc[change.first_valid_index() :].index
     recent = change.iloc[int(-len(valdates) * 0.2) :]  # Always shown completely, except for outliers
     ax.set_ylim(
-        top=min(3, max(min(ax.get_ylim()[1], 1.5), recent.quantile(0.99, interpolation="higher") * 1.05)),
-        bottom=max(-3, min(max(ax.get_ylim()[0], -1.5), recent.quantile(0.01, interpolation="lower") * 1.05)),
+        top=min(
+            3,
+            np.nanmax(
+                [min(ax.get_ylim()[1], 1.5), recent.quantile(0.99, interpolation="higher") * 1.05, high.iloc[-1]]
+            ),
+        ),
+        bottom=max(
+            -3,
+            np.nanmin([max(ax.get_ylim()[0], -1.5), recent.quantile(0.01, interpolation="lower") * 1.05, low.iloc[-1]]),
+        ),
     )
 
     last = change.iloc[-1]
-    glast = gchange.iloc[-1]
+    newest = growth.iloc[-1]
     ax.axhline(last, color="C0" if last < 0 else "C3", lw=1)
     ax.annotate(
         _fmt_growth_y(last)
-        + f"\n= {glast - 1:+.1%}".replace("-", "−")
-        + (("\n×2 in " + format(_doubling_time(glast) * 7, ".0f") + " T") if last > 0 else ""),
+        + f"\n= {newest['growth'] - 1:+.0%}".replace("-", "−")
+        + (f"\n90 %: {_fmt_growth_y(low.iloc[-1])}\nbis {_fmt_growth_y(high.iloc[-1])}" if newest.notna().all() else "")
+        # Meaningless if it is not even clear that there is growth
+        + (f"\n×2 in {_doubling_time(newest['growth']) * 7:.0f} T" if newest["low"] > 1 else ""),
         (change.index[-1], last),
         xytext=(10, 0),
         va="bottom",

@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 
 DIAGNOSES = ["COVID", "Influenza", "RSV", "Pneumokokken", "Sonstige"]
 
+# Period that is shown and used for estimates. The same everywhere, so that estimates do not differ between plots.
+NDAYS = 500
+
 # First reports in which diagnoses are grouped differently, and the affected columns. All weeks are changed, not only
 # new ones, so older reports are not comparable. See the changelog at https://sari-dashboard.at/en/opendata
 _DEFINITION_CHANGES = [
@@ -154,6 +157,6 @@ def warn_on_unusual_report_date(hist: pd.DataFrame) -> None:
     )
 
 
-def limit_dates(hist: pd.DataFrame, idxname: str = "Datum", days: int = 500) -> pd.DataFrame:
+def limit_dates(hist: pd.DataFrame, idxname: str = "Datum", days: int = NDAYS) -> pd.DataFrame:
     dates = hist.index.get_level_values(idxname)
     return cast(pd.DataFrame, hist[dates > dates.max() - timedelta(days)])

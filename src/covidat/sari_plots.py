@@ -16,11 +16,9 @@ from matplotlib.axes import Axes
 
 from . import cov
 from .covdata import EstiInfo, add_sum_rows, calc_esti, sum_rows
-from .sari import DIAGNOSES, definition_changes, limit_dates, stamp
+from .sari import DIAGNOSES, NDAYS, definition_changes, limit_dates, stamp
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
-NDAYS_YEAR = 380
-NDAYS_LINES = 500
 
 _RANGE_LABEL = "90-%-Prognoseintervall"
 
@@ -62,7 +60,7 @@ def plt_admissions(
 
     esti = calc_esti(
         sari.xs(sumname, level=splitcol)[pltcol],
-        days=NDAYS_YEAR,
+        days=NDAYS,
         definition_changes=definition_changes(pltcol),
     )
     _plt_sum_estimate(esti, place, pltcol, name, standstr)
@@ -91,7 +89,7 @@ def _apply_factors(last: pd.Series[float], factors: pd.Series[float], esti: Esti
 def _plt_admissions_grid(
     sari: pd.DataFrame, place: str, pltcol: str, name: str, splitcol: str, *, estimate: bool
 ) -> None:
-    recent = limit_dates(sari, days=NDAYS_YEAR)
+    recent = limit_dates(sari)
     fdates = recent.index.unique("FileDate")
     fig, axs = cov.plt_mdiff(
         recent.xs(fdates[-1], level="FileDate", drop_level=False).reset_index(),
@@ -99,7 +97,7 @@ def _plt_admissions_grid(
         splitcol,
         vcol=pltcol,
         rwidth=1,
-        ndays=NDAYS_YEAR,
+        ndays=NDAYS,
         logview=False,
         name=name.replace("-Aufnahmen", "-Aufn."),
         color="grey",
@@ -110,7 +108,7 @@ def _plt_admissions_grid(
     border = matplotlib.dates.date2num(sari.index.get_level_values("Datum")[-1]) - 7 * 2 - 3.5
     for ax, (_bl, sari0) in zip(axs.flat, sari.groupby(splitcol, sort=False), strict=False):
         if estimate:
-            esti = calc_esti(sari0[pltcol], days=NDAYS_YEAR, definition_changes=definition_changes(pltcol))
+            esti = calc_esti(sari0[pltcol], days=NDAYS, definition_changes=definition_changes(pltcol))
             last = _last_values(esti, pltcol).iloc[: esti.esti_len]
             # display(pltcol, _bl, last, esti.change_agg_inner_cum)
             ax.fill_between(
@@ -392,7 +390,7 @@ def _plt_estimated_lines(
     ymax = 10.0
     for cname in sariat.columns:
         # print(f"{cname=}")
-        esti = calc_esti(sariat[cname], days=NDAYS_LINES, definition_changes=changes[cname])
+        esti = calc_esti(sariat[cname], days=NDAYS, definition_changes=changes[cname])
         last = _last_values(esti, cname)
         if population is not None:
             bev = population.xs(cname, level="Bundesland").droplevel("BundeslandID")
@@ -409,7 +407,7 @@ def _plt_estimated_lines(
         )
         ymax = max(ymax, line_ymax)
     ax.set_ylim(bottom=0.9 if log else 0, top=ymax * (1.5 if log else 1.05))
-    ax.set_xlim(left=limit_dates(sariat, days=NDAYS_LINES).index.get_level_values("Datum").min())
+    ax.set_xlim(left=limit_dates(sariat).index.get_level_values("Datum").min())
     cov.set_date_opts(ax)
     ax.set_ylabel(
         ("Krankenhaus-Aufnahmen (kumulativ)" if cum else "Neuaufnahmen / Woche")

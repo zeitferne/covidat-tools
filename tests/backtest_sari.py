@@ -45,7 +45,7 @@ def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
             changes = sari.definition_changes(col)
             final = data[col].xs(max(fd for fd in fdates if not any(fdate < c <= fd for c in changes)))
             final = final[final.index <= final.index.max() - timedelta(7 * MIN_AGE_OF_FINAL)]
-            esti = calc_esti(known[col], days=sari_plots.NDAYS_YEAR, definition_changes=changes)
+            esti = calc_esti(known[col], days=sari.NDAYS, definition_changes=changes)
             last = sari_plots._last_values(esti, col)
             result = pd.DataFrame({"reported": last}).join(esti.change_compl[["low", "median", "high"]], on="i_age")
             result = result.join(esti.change_agg_cum.rename("fallback"), on="i_age")

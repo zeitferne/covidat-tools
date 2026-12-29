@@ -5,3 +5,27 @@ Known issues that are not fixed yet.
 - [ ] **Failed downloads go unnoticed:** `dldata` only logs them, so the update workflow
       still succeeds. The Vienna wastewater URLs returned 404 until they were replaced in
       December 2026, with the last new data from 2026-05-28.
+- [ ] **SARI ranges for influenza are too narrow:** In the backtest, only about 78% of the
+      final values with at least 30 admissions are in the 90% range one to three weeks after
+      the newest week. At the start of the seasons 2024/25 and 2025/26 it was only 6 of 21,
+      and all others were higher than estimated. In other weeks, it was 78 of 87.
+  - Reports are less complete at the start of a season, and errors of consecutive weeks are
+    similar. `_calc_spread` uses the same relative spread for all phases, dominated by the
+    peak weeks. Neither holidays nor the mix of states explain the late reports.
+  - It is not just an unexpectedly early wave: Completeness was lowest before the wave of
+    2024/25, which was later than that of 2025/26 according to sentinel data. The dip was
+    mostly in patients from 45 years, so maybe influenza is not suspected there yet. Late
+    cases are mostly additional SARI admissions, not moved from Sonstige.
+  - The growth explains some of it (about 25% in seasons not used for the fit), the sentinel
+    onset hardly any (5%). So try the growth first, if estimates should be corrected.
+  - With `--min-history 10`, the backtest includes 2023/24. Estimates were not too low at
+    the start of that season, so do not just add a fixed correction.
+  - Weighting all weeks equally in `_calc_spread` gives 93%, but a worse interval score, as
+    all ranges get wider. Additional spread for small values gives 84% and a slightly better
+    score, but a worse one for COVID.
+  - Check again in March 2027, when the start of the season 2026/27 can be evaluated.
+- [ ] **SARI estimates for influenza in the newest week got less accurate:** The error in the
+      backtest is 16% of the final values, compared to 12% in fe8d12d, which used 380 instead
+      of 500 days and median factors. With 380 days, it would be 14% now, but estimates for
+      the following weeks would be worse. It only affects 2024/25, so it might be chance.
+      Check this in March 2027 too.

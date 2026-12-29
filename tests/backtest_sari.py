@@ -28,15 +28,15 @@ DEFAULT_MIN_FINAL = 30  # Relative errors of smaller values are mostly noise
 MIN_AGE_OF_FINAL = 10  # Weeks until the values are regarded as final
 RANGE_ALPHA = 0.1  # Share of values expected outside of the range
 REPORTED_BINS = {"0": 0, "1-2": 2, "3-9": 9, "10-29": 29, "30-99": 99, "100+": np.inf}  # Upper limits
-MIN_HISTORY = 60  # Reports needed before the first estimate, more than a year
+DEFAULT_MIN_HISTORY = 60  # More than a year
 
 
-def backtest(hist: pd.DataFrame, max_age: int) -> pd.DataFrame:
-    """Estimate from each report, using only that and older ones."""
+def backtest(hist: pd.DataFrame, max_age: int, min_history: int = DEFAULT_MIN_HISTORY) -> pd.DataFrame:
+    """Estimate from each report with at least `min_history` older ones, using only that and older ones."""
     data = hist[COLUMNS].groupby(["FileDate", "Datum"]).sum()
     fdates = data.index.unique("FileDate").sort_values()
     results = []
-    for fdate in fdates[MIN_HISTORY:-1]:
+    for fdate in fdates[min_history:-1]:
         known = data.loc[:fdate]
         for col in COLUMNS:
             changes = sari.definition_changes(col)
@@ -105,14 +105,23 @@ def main() -> None:
         default=DEFAULT_MIN_FINAL,
         help="ignore weeks with smaller final values in the first table, at least 1 (default: %(default)s)",
     )
+    parser.add_argument(
+        "--min-history",
+        type=int,
+        default=DEFAULT_MIN_HISTORY,
+        help="number of older reports needed for an estimate. Use e.g. 10 to include the season 2023/24, but its first "
+        "estimates are based on few reports, mostly from summer (default: %(default)s)",
+    )
     args = parser.parse_args()
     if args.min_final < 1:
         parser.error("--min-final must be at least 1")
+    if args.min_history < 0:
+        parser.error("--min-history must not be negative")
 
     hist = sari.load_by_hospital()
     if args.state:
         hist = hist.xs(args.state, level="Bundesland")
-    results = backtest(hist, args.max_age)
+    results = backtest(hist, args.max_age, args.min_history)
     print(summarize(results[results["final"] >= args.min_final]).round(2).to_string())
     print("\nBy reported value:")
     print(summarize_ranges(results).round(2).to_string())

@@ -20,7 +20,7 @@ from .sari import DIAGNOSES, NDAYS, definition_changes, limit_dates, stamp
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
 
-_RANGE_LABEL = "90-%-Prognoseintervall"
+_RANGE_LABEL = "Unsicherheitsbereich"  # Without 90%, as it is less for influenza, see TODO.md
 
 
 def _diagnosis_label(diagnosis: str) -> str:
@@ -247,7 +247,11 @@ def _plt_growth(growth: pd.DataFrame, ttl: str, standstr: str) -> None:
     ax.annotate(
         _fmt_growth_y(last)
         + f"\n= {newest['growth'] - 1:+.0%}".replace("-", "−")
-        + (f"\n90 %: {_fmt_growth_y(low.iloc[-1])}\nbis {_fmt_growth_y(high.iloc[-1])}" if newest.notna().all() else "")
+        + (
+            f"\nBereich: {_fmt_growth_y(low.iloc[-1])}\nbis {_fmt_growth_y(high.iloc[-1])}"
+            if newest.notna().all()
+            else ""
+        )
         # Meaningless if it is not even clear that there is growth
         + (f"\n×2 in {_doubling_time(newest['growth']) * 7:.0f} T" if newest["low"] > 1 else ""),
         (change.index[-1], last),

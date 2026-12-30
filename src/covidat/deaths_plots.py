@@ -21,7 +21,7 @@ def _add_period_label(pdata: pd.DataFrame, periodname: str) -> None:
     )
 
 
-def _mark_newyear(ax: Axes, pdata: pd.DataFrame, periodname: str, periodx: str) -> None:
+def mark_newyear(ax: Axes, pdata: pd.DataFrame, periodname: str, periodx: str) -> None:
     if periodname.startswith("jun_"):
         newyear = matplotlib.dates.date2num(date(pdata[periodx].dt.year.max(), 1, 1))
         ax.axvline(newyear, color="k", ls="--", zorder=1, lw=1)
@@ -142,7 +142,7 @@ def plt_cumulative(rates: DeathRates, periodname: str, periodx: str, periodsum: 
         + "\n"
         + rates.longstamp
     )
-    _mark_newyear(ax, pdata_new, periodname, periodx)
+    mark_newyear(ax, pdata_new, periodname, periodx)
     # ax.xaxis.set_major_formatter(lambda x, _: str((int(x - 1) + 25) % 53 + 1))
 
 
@@ -225,7 +225,7 @@ def plt_weekly(rates: DeathRates, periodname: str, periodx: str, selbl: str = "Ã
     ax.set_title(rates.longstamp + rates.estimate_disclaimer)
     ax.legend()
     ax.set_xlabel("")
-    _mark_newyear(ax, pdata_new, periodname, periodx)
+    mark_newyear(ax, pdata_new, periodname, periodx)
 
 
 def plt_states_cumulative(rates: DeathRates, year: int) -> None:

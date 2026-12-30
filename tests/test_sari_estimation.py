@@ -407,12 +407,34 @@ def test_detailed_plots_without_factors_for_newest_weeks() -> None:
 
     sari_plots.plt_admissions(hist, "Ort", estimate=True)
 
-    _grid, estimate_fig, _factors, growth_fig = (plt.figure(n) for n in plt.get_fignums())
+    _grid, estimate_fig, _factors, growth_fig, _seasons = (plt.figure(n) for n in plt.get_fignums())
     (line,) = [ln for ln in estimate_fig.axes[0].get_lines() if ln.get_label() == "Schätzung"]
     estimate = pd.Series(np.asarray(line.get_ydata()), index=pd.DatetimeIndex(np.asarray(line.get_xdata())))
     assert estimate[: LONG_WEEKS[-3]].tolist() == pytest.approx([100] * len(estimate[: LONG_WEEKS[-3]]))
     assert estimate[LONG_WEEKS[-2] :].isna().all()
     assert "nan" not in growth_fig.axes[0].texts[0].get_text()
+
+
+@pytest.mark.parametrize("days", [None, 100], ids=["all", "older weeks not estimated"])
+def test_cumulative_sum_starts_with_each_season(days: int | None) -> None:
+    # Starts after week 21 of 2023, and the newest season only has one week
+    finals = pd.Series(100, index=pd.date_range("2023-06-05", "2026-05-18", freq="7D"))
+    reports = make_reports(finals, delay=REPORT_DELAY + timedelta(1))
+    reported = reports.xs(reports.index.get_level_values("FileDate").max(), level="FileDate")
+
+    sari_plots._plt_seasons_cumulative(reported, calc_esti(reports, days=days), "", "", "")
+
+    ax = plt.gca()
+    seasons = {
+        ln.get_label(): (ln, dashed)
+        for ln, dashed in zip(ax.get_lines()[:-1:2], ax.get_lines()[1:-1:2], strict=True)  # Last: New year
+    }
+    assert list(seasons) == ["2024/25", "2025/26", "2026/27"]
+    for label, n_weeks, n_dashed in [("2024/25", 52, 0), ("2025/26", 52, N_INCOMPLETE - 1), ("2026/27", 1, 1)]:
+        solid, dashed = seasons[label]
+        assert len(solid.get_ydata()) == n_weeks - n_dashed
+        values = np.union1d(solid.get_ydata(), dashed.get_ydata())
+        assert values.tolist() == pytest.approx([100 * (i + 1) for i in range(n_weeks)])
 
 
 def test_growth_of_final_values() -> None:

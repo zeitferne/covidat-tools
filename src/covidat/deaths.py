@@ -101,7 +101,8 @@ def _calc_1ydate(dasr: pd.DataFrame, ycol: str) -> pd.Series[pd.Timestamp]:
     )
 
 
-def _add_season(dasr: pd.DataFrame) -> None:
+def add_season(dasr: pd.DataFrame) -> None:
+    """Add the "jun_*" columns: year in which the season of `date` starts, week, and date for a shared x axis."""
     dasr["jun_year"] = dasr["date"].dt.isocalendar().year.astype(int)
     is_prejun = dasr["date"].dt.isocalendar().week < SEASON_START_WEEK
     dasr.loc[is_prejun, "jun_year"] -= 1
@@ -112,7 +113,6 @@ def _add_season(dasr: pd.DataFrame) -> None:
         .astype(int)
     )
 
-    dasr["1ydate"] = _calc_1ydate(dasr, "year")
     dasr["jun_1ydate"] = _calc_1ydate(dasr, "jun_year")
 
 
@@ -177,7 +177,8 @@ def load_rates(*, estimate_from_counts: bool = False) -> DeathRates:
     # display(dasr["rate"], rate_min)
     dasr.reset_index(inplace=True)
 
-    _add_season(dasr)
+    dasr["1ydate"] = _calc_1ydate(dasr, "year")
+    add_season(dasr)
     _add_period_sums(dasr, "y", "year")
     _add_period_sums(dasr, "jy", "jun_year")
     # dasr.set_index(["state_id", "sex", "year", "week"], inplace=True)

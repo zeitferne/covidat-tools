@@ -6,6 +6,7 @@ Tests marked as `xfail` show known bugs, see TODO.md. Remove the mark when fixin
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
+from itertools import product
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -497,3 +498,32 @@ def test_admissions_by_state_count_patients_once() -> None:
 
     solid = line_data(plt.gca(), "-")
     assert solid.tolist() == pytest.approx(FINALS[solid.index].tolist())
+
+
+def test_age_standardized_rates_do_not_depend_on_age_structure() -> None:
+    reports = make_reports(FINALS).to_frame()
+    newest = reports.index.get_level_values("FileDate").max()
+    ages = {0: 1, 5: 2, 15: 3, 30: 4, 45: 5, 60: 6, 70: 7, 80: 8}
+    parts = []
+    for state, factors in {"Tirol": ages, "Wien": dict.fromkeys(ages, 1)}.items():
+        for (age, share), sex in product(ages.items(), ["M", "W"]):
+            # Both states have the same rates per age, but Tirol has more old inhabitants
+            size = factors[age]
+            part = reports.mul(share * size).assign(Bundesland=state, AgeFrom=age, Geschlecht=sex)
+            # Update of the population, only in the newest report
+            is_newest = part.index.get_level_values("FileDate") == newest
+            parts.append(part.assign(AnzEinwohner=np.where(is_newest, 100_000, 90_000) * size))
+    by_patient = pd.concat(parts).set_index(["Bundesland", "AgeFrom", "Geschlecht"], append=True).sort_index()
+
+    rates = sari.standardize_by_age(by_patient, "Aufnahmen")
+
+    # Mean of the shares above, weighted with the standard population
+    mean_share = (5 * 1 + 11 * 2 + 17.5 * 3 + 20.5 * 4 + 20.5 * 5 + 11.5 * 6 + 9 * 7 + 5 * 8) / 100
+    for state in ("Tirol", "Wien"):
+        esti = calc_esti(rates[state])
+        assert esti.factors["factor"].tolist() == pytest.approx(TRUE_FACTORS)
+        assert newest_estimate(esti).tolist() == pytest.approx((FINALS[-MAX_ESTI_AGE:] * mean_share).tolist())
+
+    sari_plots.plt_by_state_standardized(by_patient)
+
+    assert [text.get_text() for text in plt.gca().get_legend().get_texts()] == ["Tirol", "Wien"]

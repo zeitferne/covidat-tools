@@ -30,6 +30,12 @@ _DEFINITION_CHANGES = [
     (pd.Timestamp("2026-06-30", tz="UTC"), {"Influenza", "Sonstige"}),
 ]
 
+# European standard population 2013 by the lowest age of the groups in the data. Statistik Austria seems to use it
+# too: With it, the rates in `deaths` can be calculated from the counts by age, with a mean difference of 1%.
+_STANDARD_POPULATION = pd.Series(
+    {0: 5_000, 5: 11_000, 15: 17_500, 30: 20_500, 45: 20_500, 60: 11_500, 70: 9_000, 80: 5_000}
+)
+
 _REN_COMMON = {
     "STATION": "Station",
     "AUFNAHMEN": "Aufnahmen",
@@ -116,6 +122,20 @@ def load_by_patient() -> pd.DataFrame:
         "alle",
         {k: "sum" if k not in ("AnzEinwohner", "Altersgruppe") else "first" for k in sari.columns},
     ).reset_index("Station", drop=True)
+
+
+def standardize_by_age(by_patient: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Get age-standardized rates per 100,000 inhabitants, by report and week, with one column per state.
+
+    All reports use the population from the newest one. Otherwise, `calc_esti` would mistake its yearly update for
+    late reports.
+    """
+    last = last_report(by_patient).droplevel("FileDate")
+    population = last.groupby(["Datum", "Bundesland", "AgeFrom"])["AnzEinwohner"].sum().unstack("AgeFrom")
+    weights = _STANDARD_POPULATION / _STANDARD_POPULATION.sum() * 100_000 / population
+    counts = by_patient.groupby(["FileDate", "Datum", "Bundesland", "AgeFrom"])[column].sum().unstack("AgeFrom")
+    rates = counts * weights.reindex(counts.index.droplevel("FileDate")).set_axis(counts.index)
+    return rates.sum(axis="columns", skipna=False).unstack("Bundesland")
 
 
 def definition_changes(column: str) -> list[pd.Timestamp]:

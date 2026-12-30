@@ -19,7 +19,7 @@ from . import cov
 from .covdata import EstiInfo, add_sum_rows, calc_esti, sum_rows
 from .deaths import SEASON_START_WEEK, add_season
 from .deaths_plots import mark_newyear
-from .sari import DIAGNOSES, NDAYS, definition_changes, last_report, limit_dates, stamp
+from .sari import DIAGNOSES, NDAYS, definition_changes, last_report, limit_dates, stamp, standardize_by_age
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
 
@@ -428,7 +428,25 @@ def plt_by_state(
     sariat = hist.groupby(["Bundesland", "FileDate", "Datum"])[col].sum().unstack("Bundesland")
     ttl = f"{diagnosis + '-' if diagnosis else ''}SARI-Krankenhaus-Aufnahmen je Bundesland"
     changes = dict.fromkeys(sariat.columns, definition_changes(col))
-    _plt_estimated_lines(sariat, ttl, stamp(hist), changes, log=log, cum=cum, population=population)
+    _plt_estimated_lines(sariat, ttl, stamp(hist), changes, log=log, cum=cum, population=population, unit=" / 100k EW")
+
+
+def plt_by_state_standardized(
+    by_patient: pd.DataFrame, diagnosis: str | None = None, *, log: bool = False, cum: bool = False
+) -> None:
+    """Like `plt_by_state`, but age-standardized, and by residence, as age is only known in the data by patient."""
+    col = diagnosis or "Aufnahmen"
+    rates = standardize_by_age(by_patient, col)
+    _plt_estimated_lines(
+        rates,
+        f"Altersstandardisierte {diagnosis + '-' if diagnosis else ''}SARI-Krankenhaus-Aufnahmen je Bundesland",
+        stamp(by_patient),
+        dict.fromkeys(rates.columns, definition_changes(col)),
+        log=log,
+        cum=cum,
+        unit=" / 100k EW",
+        source=f"{DATASOURCE}, SARI-Daten nach Wohnort, standardisiert mit Europäischer Standardbevölkerung 2013",
+    )
 
 
 def _plt_estimated_lines(
@@ -440,10 +458,13 @@ def _plt_estimated_lines(
     log: bool,
     cum: bool,
     population: pd.Series[float] | None = None,
+    unit: str = "",
+    source: str = DATASOURCE,
 ) -> None:
     """Plot one line per column. If `population` is given, the columns must be states.
 
-    `changes` are the `definition_changes` of each column.
+    `changes` are the `definition_changes` of each column. `unit` must be given if the lines do not show counts. There
+    is no range then.
     """
     fig, ax = plt.subplots(layout="constrained")
     if log:
@@ -466,20 +487,17 @@ def _plt_estimated_lines(
             label=_diagnosis_label(cname),
             color=_diagnosis_color(cname),
             cum=cum,
-            n_range=esti.esti_len if not cum and population is None else 0,
+            n_range=esti.esti_len if not cum and not unit else 0,
         )
         ymax = max(ymax, line_ymax)
     ax.set_ylim(bottom=0.9 if log else 0, top=ymax * (1.5 if log else 1.05))
     ax.set_xlim(left=limit_dates(sariat).index.get_level_values("Datum").min())
     cov.set_date_opts(ax)
-    ax.set_ylabel(
-        ("Krankenhaus-Aufnahmen (kumulativ)" if cum else "Neuaufnahmen / Woche")
-        + (" / 100k EW" if population is not None else "")
-    )
+    ax.set_ylabel(("Krankenhaus-Aufnahmen (kumulativ)" if cum else "Neuaufnahmen / Woche") + unit)
     scalestr = " (logarithmisch)" if log else ""
     fig.suptitle(f"{ttl}{scalestr}, {standstr}, Schätzung")
     ax.legend(frameon=False, loc="lower center", ncol=4, bbox_to_anchor=(0.5, 1))
-    cov.stampit(fig, DATASOURCE)
+    cov.stampit(fig, source)
 
 
 def _calc_n_prelim(esti: EstiInfo) -> int:

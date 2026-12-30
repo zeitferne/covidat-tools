@@ -38,6 +38,8 @@ default_file_extension = ".csv"
     "https://abwasser.ages.at/de/cache/plotly/sarscov2_clades_streamgraph.json",
   ]
   dir = "covid/abwassermonitoring/ages"
+  # Random ID that changes whenever the charts are rendered. Also used in the keys of visdat and attrs.
+  compare_ignore_value_regex = '"cur_data":\s*"([0-9a-f]{8,})"'
 
   [[dlsets]]
   urls = [
@@ -46,6 +48,8 @@ default_file_extension = ".csv"
     "https://www.ages.at/mensch/krankheit/krankheitserreger-von-a-bis-z/coronavirus",
   ]
   dir = "covid/ages-varianten"
+  # The navigation, asset versions etc. change much more often than the content.
+  compare_only_regex = '(?s)<main\b.*</main>'
 
   [[dlsets]]
   urls = ["https://raw.githubusercontent.com/cov-lineages/pango-designation/master/pango_designation/alias_key.json"]
@@ -62,6 +66,8 @@ default_file_extension = ".csv"
     "https://www.ages.at/mensch/krankheit/krankheitserreger-von-a-bis-z/grippe",
   ]
   dir = "ages-epi-misc"
+  # The navigation, asset versions etc. change much more often than the content.
+  compare_only_regex = '(?s)<main\b.*</main>'
 
   # Charts of the sentinel system, see
   # https://viro.meduniwien.ac.at/forschung/virus-epidemiologie-2/ueberwachung-der-zirkulation-respiratorischer-viren-in-oesterreich/

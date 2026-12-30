@@ -57,6 +57,12 @@ class DlCfg:
     extract_date: DateExtractor | datetime | None = None
     use_disposition_fname: bool = False
     fname_re_sub: tuple[re.Pattern[str], str] | None = None
+    # These only affect the comparison with the latest version, the data is always saved unmodified:
+    # The value of the first group is ignored everywhere in the file, e.g. a random ID. The regex should not match short
+    # values, as they might also occur in the actual data.
+    compare_ignore_value_regex: re.Pattern[bytes] | None = None
+    # Only the first match is compared, e.g. the main content of a web page.
+    compare_only_regex: re.Pattern[bytes] | None = None
 
 
 Downloader = Callable[[DlCfg], None]
@@ -93,6 +99,33 @@ def cmp_files(p1: Openable, p2: Openable, buf1: bytearray | memoryview, buf2: by
     assert len(buf1) == len(buf2)
     with open(p1, "rb") as f1, open(p2, "rb") as f2:
         return cmp_openfiles(f1, f2, buf1, buf2)
+
+
+def prepare_for_comparison(data: bytes, cfg: DlCfg, source: Openable) -> bytes:
+    """Removes what should not be compared according to cfg. If a regex does not
+    match, everything is compared, so that no change is missed."""
+    if cfg.compare_ignore_value_regex is not None:
+        match = cfg.compare_ignore_value_regex.search(data)
+        if match:
+            data = data.replace(match[1], b"")
+        else:
+            logger.warning("compare_ignore_value_regex does not match in %s", source)
+    if cfg.compare_only_regex is not None:
+        match = cfg.compare_only_regex.search(data)
+        if match:
+            data = match[0]
+        else:
+            logger.warning("compare_only_regex does not match in %s", source)
+    return data
+
+
+def is_same_content(oldpath: Path, dlpath: Path, data: bytes, cfg: DlCfg) -> bool:
+    """Checks if data (already written to dlpath) has the same relevant content as oldpath."""
+    if cfg.compare_ignore_value_regex is None and cfg.compare_only_regex is None:
+        return cmp_files(oldpath, dlpath, bytearray(io.DEFAULT_BUFFER_SIZE), bytearray(io.DEFAULT_BUFFER_SIZE))
+    with lzma.open(oldpath, "rb") if cfg.compress else open(oldpath, "rb") as oldfile:
+        olddata = oldfile.read()
+    return prepare_for_comparison(olddata, cfg, oldpath) == prepare_for_comparison(data, cfg, dlpath)
 
 
 def splitbasestem(fname: Openable) -> tuple[str, str]:
@@ -245,12 +278,7 @@ def dl_url(url: str, cfg: DlCfg, *, autocommit: bool = True) -> Exception | tupl
         dlpath = write_data_tmp(newpath, data, cfg)
 
         linkpath = cfg.dldir / f"{fstem}_latest{fext}" if cfg.archive else newpath
-        if linkpath.exists() and cmp_files(
-            linkpath,
-            dlpath,
-            bytearray(io.DEFAULT_BUFFER_SIZE),
-            bytearray(io.DEFAULT_BUFFER_SIZE),
-        ):
+        if linkpath.exists() and is_same_content(linkpath, dlpath, data, cfg):
             logger.info(
                 "Same file content: %s (Kept: %s)",
                 url,
@@ -515,6 +543,14 @@ def execute_dlset(
         if not isinstance(fname_re_sub, list) or len(fname_re_sub) != re_sub_param_cnt:
             raise ValueError("Bad value for fname_re_sub: " + repr(fname_re_sub))
         params["fname_re_sub"] = (re.compile(fname_re_sub[0]), fname_re_sub[1])
+
+    for k in ("compare_ignore_value_regex", "compare_only_regex"):
+        v = dlset.pop(k, None)
+        if v is not None:
+            params[k] = re.compile(v.encode("utf-8"))
+    ignore_value_regex = params.get("compare_ignore_value_regex")
+    if ignore_value_regex is not None and ignore_value_regex.groups != 1:
+        raise ValueError("compare_ignore_value_regex needs exactly one group: " + repr(ignore_value_regex.pattern))
 
     enable = dlset.pop("enable", not only_enabled)
     tags = dlset.pop("tags", ()) or ("UNTAGGED",)

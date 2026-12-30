@@ -29,3 +29,16 @@ Known issues that are not fixed yet.
       of 500 days and median factors. With 380 days, it would be 14% now, but estimates for
       the following weeks would be worse. It only affects 2024/25, so it might be chance.
       Check this in March 2027 too.
+- [ ] **SARI estimates ignore holidays within the newest week:** `count_workdays_before_report`
+      only counts working days after the end of the week, so the report from 2026-12-29 is
+      treated as a usual one, although 24 to 26 December were in the newest week. There is
+      only a warning if there was a holiday on Thursday or Friday.
+  - Final values of the newest week compared to the estimate: 1.21 (influenza 1.44, both
+    above the range) in the report from 2025-12-30, but 0.99 (influenza 0.92) in that from
+    2024-12-31, when the Friday after Christmas was a working day.
+  - A category for any holiday in the newest week does not help: Final values were higher than
+    estimated after holidays on Thursday or Friday (all SARI: 9% compared to other weeks, 15
+    reports), but not after those from Monday to Wednesday (-1%, 12 reports).
+  - A factor only for Thursday and Friday, from earlier reports, would have reduced the error
+    for all SARI by just 7% (11 reports), and increased it for COVID by 7%. If added, use one
+    factor for all diagnoses. Check again in March 2027, including the report from 2026-12-29.

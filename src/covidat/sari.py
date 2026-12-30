@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .covdata import count_workdays_before_report, loadall_csv, sum_rows
+from .workdays import AustrianHolidays
 
 logger = logging.getLogger(__name__)
 
@@ -135,11 +136,23 @@ def stamp(hist: pd.DataFrame) -> str:
 
 
 def warn_on_unusual_report_date(hist: pd.DataFrame) -> None:
-    """Warn if the last report is not from a Tuesday, or not after one working day since the end of the newest week."""
+    """Warn if estimates from the last report are less reliable because of its date or holidays.
+
+    It is usually from a Tuesday, after one working day since the end of the newest week. If so, warn if there was a
+    holiday on Thursday or Friday of that week, as less was reported until then in most such cases, see TODO.md.
+    """
     fdate = last_report_date(hist)
     newest_week = last_report(hist).index.get_level_values("Datum").max()
     (workdays,) = count_workdays_before_report(pd.DatetimeIndex([fdate]), pd.DatetimeIndex([newest_week]))
     if workdays == _USUAL_WORKDAYS and fdate.weekday() == _USUAL_WEEKDAY:
+        holidays = AustrianHolidays().holidays(newest_week + timedelta(3), newest_week + timedelta(4), return_name=True)
+        if len(holidays):
+            logger.warning(
+                "Feiertag am Donnerstag oder Freitag der letzten Woche im SARI-%s (%s): "
+                "Schätzungen für diese Woche sind vermutlich etwas zu niedrig!",
+                stamp(hist),
+                ", ".join(f"{name} am {date:%d.%m.}" for date, name in holidays.items()),
+            )
         return
     if workdays == 0:
         consequence = "Schätzungen beruhen auf wenigen vergleichbaren Berichten und sind sehr unsicher!"

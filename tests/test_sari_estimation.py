@@ -302,10 +302,14 @@ def test_number_of_holidays() -> None:
 @pytest.mark.parametrize(
     ("newest_week", "extra_days", "message"),
     [
-        ("2026-05-11", 0, None),
+        ("2026-05-04", 0, None),
+        ("2026-05-11", 0, "(Christi Himmelfahrt am 14.05.): Schätzungen für diese Woche"),  # Thursday
+        ("2026-04-27", 0, "Staatsfeiertag am 01.05."),  # Friday
+        ("2025-01-06", 0, None),  # Holiday on Monday of the newest week
         ("2026-05-18", 0, "sehr unsicher"),  # Tuesday after Whit Monday
         ("2026-05-18", 1, "evtl. ungenauer"),  # One working day, but Wednesday
-        ("2026-05-11", 1, "etwas zu hoch"),
+        ("2026-05-04", 1, "etwas zu hoch"),
+        ("2026-05-11", 1, "etwas zu hoch"),  # Only one warning, even with a holiday
     ],
 )
 def test_warning_about_report_date(

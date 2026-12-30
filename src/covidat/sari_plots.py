@@ -13,10 +13,13 @@ import pandas as pd
 import seaborn as sns
 from IPython.display import display
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 
 from . import cov
 from .covdata import EstiInfo, add_sum_rows, calc_esti, sum_rows
-from .sari import DIAGNOSES, NDAYS, definition_changes, limit_dates, stamp
+from .deaths import SEASON_START_WEEK, add_season
+from .deaths_plots import mark_newyear
+from .sari import DIAGNOSES, NDAYS, definition_changes, last_report, limit_dates, stamp
 
 DATASOURCE = "Statistische Daten des Dachverbandes der Sozialversicherungsträger"
 
@@ -31,6 +34,10 @@ def _diagnosis_color(diagnosis: str) -> str | None:
     return "grey" if diagnosis == "Sonstige" else None
 
 
+def _stamp_place(fig: Figure, place: str, standstr: str) -> None:
+    cov.stampit(fig, f"{DATASOURCE}, SARI-Daten nach {place}: {standstr}")
+
+
 def plt_admissions(
     hist: pd.DataFrame,
     place: str,
@@ -41,7 +48,10 @@ def plt_admissions(
     showsum: bool = True,
     bigsum: bool = True,
 ) -> None:
-    """Plot admissions per `splitcol`, and if `bigsum`, estimates for their sum in detail."""
+    """Plot admissions per `splitcol`, and if `estimate` and `showsum`, their cumulative sum per season.
+
+    If `bigsum`, also plot the estimates for the sum in detail.
+    """
     standstr = stamp(hist)
     name = pltcol if pltcol == "Aufnahmen" else pltcol + "-Aufnahmen"
     icols = pltcol.split("+")
@@ -55,17 +65,16 @@ def plt_admissions(
     # display(sari)
     _plt_admissions_grid(sari, place, pltcol, name, splitcol, estimate=estimate)
 
-    if not estimate or not showsum or not bigsum:
+    if not estimate or not showsum:
         return
 
-    esti = calc_esti(
-        sari.xs(sumname, level=splitcol)[pltcol],
-        days=NDAYS,
-        definition_changes=definition_changes(pltcol),
-    )
-    _plt_sum_estimate(esti, place, pltcol, name, standstr)
-    _plt_correction_factors(esti, place, name)
-    _plt_growth(_calc_growth(esti), f"Österreich: Geschätzte SARI-{name}", standstr)
+    sari_sum = cast(pd.DataFrame, sari.xs(sumname, level=splitcol))
+    esti = calc_esti(sari_sum[pltcol], days=NDAYS, definition_changes=definition_changes(pltcol))
+    if bigsum:
+        _plt_sum_estimate(esti, place, pltcol, name, standstr)
+        _plt_correction_factors(esti, place, name, standstr)
+        _plt_growth(_calc_growth(esti), f"Österreich: Geschätzte SARI-{name}", standstr)
+    _plt_seasons_cumulative(last_report(sari_sum)[pltcol].droplevel("FileDate"), esti, place, name, standstr)
     # display(sariat)
 
 
@@ -106,7 +115,7 @@ def _plt_admissions_grid(
 
 def _plt_sum_estimate(esti: EstiInfo, place: str, pltcol: str, name: str, standstr: str) -> None:
     fig, ax = plt.subplots(layout="constrained")
-    fig.suptitle(f"Österreich: Gemeldete & Geschätzte SARI-{name} (aus Daten nach {place})")
+    fig.suptitle(f"Österreich: Gemeldete & Geschätzte SARI-{name}")
 
     reports = esti.reports
     newest = esti.newest.droplevel("i_age").sort_index()
@@ -124,14 +133,14 @@ def _plt_sum_estimate(esti: EstiInfo, place: str, pltcol: str, name: str, stands
     # ax.set_xlim(*ax.get_xlim())
     ax.set_facecolor((0, 0, 0, 0))
     cov.set_date_opts(ax)
-    cov.stampit(fig, f"{DATASOURCE}, SARI: {standstr}")
+    _stamp_place(fig, place, standstr)
 
 
-def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
+def _plt_correction_factors(esti: EstiInfo, place: str, name: str, standstr: str) -> None:
     fig, ax = plt.subplots(layout="constrained")
     # cov.set_logscale(ax)
     # cov.set_percent_opts(ax, decimals=3)
-    fig.suptitle(f"Korrekturfaktor je Datenalter zu: Österreich: SARI-{name} (aus Daten nach {place}) (log)")
+    fig.suptitle(f"Korrekturfaktor je Datenalter zu: Österreich: SARI-{name} (log)")
     ax.set_ylabel("Korrekturfaktor")
     ax.set_xlabel("Datenalter (Wochen bzw. Aktualisierungszyklen)")
     newest = esti.newest.droplevel("Datum").iloc[: esti.esti_len]
@@ -143,6 +152,48 @@ def _plt_correction_factors(esti: EstiInfo, place: str, name: str) -> None:
     ax.plot(esti.factors["factor"].iloc[: esti.esti_len], marker="o", label="Korrekturfaktor")
     ax.legend()
     ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator("auto", integer=True))
+    _stamp_place(fig, place, standstr)
+
+
+def _calc_seasons(reported: pd.Series[float], esti: EstiInfo) -> pd.DataFrame:
+    """Get the estimates of all weeks in `reported`, newest first, with the columns from `add_season`.
+
+    Weeks before the first start of a season are omitted, as the sum of their season would be too low.
+    """
+    # `esti` only has the weeks of the last NDAYS, older ones are final
+    newest = esti.newest["estimate"].droplevel("i_age")
+    older = reported[~reported.index.isin(newest.index)]
+    weeks = pd.concat([newest, older]).rename("estimate").rename_axis("date").sort_index(ascending=False).reset_index()
+    weeks["is_prelim"] = weeks.index < _calc_n_prelim(esti)
+    add_season(weeks)
+    is_complete = weeks.groupby("jun_year")["jun_week"].transform("min") == SEASON_START_WEEK
+    return cast(pd.DataFrame, weeks[is_complete])
+
+
+def _plt_seasons_cumulative(reported: pd.Series[float], esti: EstiInfo, place: str, name: str, standstr: str) -> None:
+    """Plot one line per season. `reported` are the values of the newest report by date."""
+    weeks = _calc_seasons(reported, esti)
+    fig, ax = plt.subplots(layout="constrained")
+    n_seasons = weeks["jun_year"].nunique()
+    # Oldest first, so that the newest season is in front. It always has the first color.
+    for i, (year, season) in enumerate(weeks.groupby("jun_year")):
+        _plt_estimated_line(
+            ax,
+            season.set_index("jun_1ydate"),
+            int(season["is_prelim"].sum()),
+            label=f"{year}/{(cast(int, year) + 1) % 100:02}",
+            color=f"C{n_seasons - 1 - i}",
+            cum=True,
+            n_range=0,
+        )
+    ax.set_ylim(bottom=0)
+    cov.set_date_opts(ax, showyear=False)
+    if n_seasons:
+        mark_newyear(ax, weeks, "jun_year", "jun_1ydate")
+    ax.set_ylabel(f"{name} (kumulativ)")
+    ax.legend(loc="upper left")
+    fig.suptitle(f"Österreich: SARI-{name} kumulativ je Saison ab KW {SEASON_START_WEEK}, Schätzung")
+    _stamp_place(fig, place, standstr)
 
 
 def _calc_growth(esti: EstiInfo) -> pd.DataFrame:
